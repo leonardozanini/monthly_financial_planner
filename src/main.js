@@ -56,11 +56,7 @@ async function boot(){
   if(bootPromise)return bootPromise;
   bootPromise=(async()=>{
     if(!supabase){render();return}
-    showStartup('Verificando sua sessão…');
-    const {data:{session},error}=await supabase.auth.getSession();
-    if(error){await authScreen();toast('Não foi possível verificar a sessão. Tente entrar novamente.');return}
-    if(!session){await authScreen();return}
-    state.user=session.user;
+    if(!state.user){await authScreen();return}
     showStartup('Carregando seu espaço financeiro…');
     try{await loadSpace()}catch{showStartup('Não foi possível conectar ao Supabase. Verifique a conexão e tente novamente.',true);return}
     if(state.spaceId){render();return}
@@ -72,7 +68,7 @@ async function boot(){
   })();
   try{await bootPromise}finally{bootPromise=null}
 }
-if(supabase)supabase.auth.onAuthStateChange(async(_event,session)=>{if(session&&!state.user){state.user=session.user;await boot()}});
+if(supabase)supabase.auth.onAuthStateChange((_event,session)=>{if(session&&!state.user){state.user=session.user;setTimeout(()=>boot(),0)}});
 boot();
 
 
