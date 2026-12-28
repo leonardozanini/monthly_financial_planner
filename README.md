@@ -15,7 +15,7 @@ Sem variáveis Supabase, a aplicação usa lançamentos fictícios no navegador.
 
 ## Conectar Supabase
 
-1. Crie um projeto Supabase e habilite autenticação por email/senha. Exija confirmação de email.
+1. Habilite autenticação por email/senha e confirmação. Em Authentication > URL Configuration, defina o Site URL como `https://monthly-financial-planner.vercel.app` e adicione `https://monthly-financial-planner.vercel.app/**` e `http://localhost:5173/**` aos Redirect URLs.
 2. No SQL Editor, execute [`supabase/schema.sql`](./supabase/schema.sql).
 3. Crie a conta do fundador e confirme o email. No SQL Editor do seu projeto (não no repositório), dê o papel de administrador do sistema ao UUID dessa conta. Você pode obter o UUID sem colocar o email no código usando:
 
