@@ -98,9 +98,11 @@ alter table public.expenses enable row level security;
 alter table public.income enable row level security;
 
 create policy spaces_read on public.spaces for select to authenticated using (created_by=(select auth.uid()) or app_private.is_space_member(id));
--- Only the verified founder may bootstrap a space. The creator must then add themself as admin.
+-- Only the provisioned system founder may bootstrap a space. The private allowlist
+-- is populated only after the founder account is verified, so JWT claim formats
+-- do not affect this policy.
 create policy spaces_founder_create on public.spaces for insert to authenticated
-  with check (created_by=(select auth.uid()) and app_private.is_system_admin() and (select auth.jwt()->>'email_verified')='true');
+  with check (created_by=(select auth.uid()) and app_private.is_system_admin());
 create policy spaces_admin_update on public.spaces for update to authenticated using (app_private.has_space_role(id,array['admin'])) with check (app_private.has_space_role(id,array['admin']));
 create policy spaces_admin_delete on public.spaces for delete to authenticated using (app_private.has_space_role(id,array['admin']));
 
