@@ -50,4 +50,6 @@
 .invite-menu-items button:hover,.invite-menu-items button:focus-visible{background:var(--sage)}
 .invite-menu-items .danger-btn{color:#a3483e}
 #invite-message{width:100%;resize:vertical;font:inherit;line-height:1.5;padding:10px;border:1px solid var(--line);border-radius:9px}
+.privacy-link{border:0;background:transparent;color:inherit;text-decoration:underline;font:inherit}
+.privacy-information{line-height:1.55;font-size:14px;color:var(--ink)}
 .panel-bottom-note{flex-wrap:wrap}

@@ -4,7 +4,7 @@ import {renderAuthScreen} from '../src/auth-screen.js';
 
 test('invitation opens signup and preserves the invitation in confirmation redirect',async()=>{
   const id='00000000-0000-0000-0000-000000000001';
-  const elements=Object.fromEntries(['app','auth-form','auth-feedback','auth-submit','auth-toggle','auth-eyebrow','auth-title','auth-description'].map(key=>['#'+key,{}]));
+  const elements=Object.fromEntries(['app','auth-form','auth-feedback','auth-submit','auth-toggle','auth-eyebrow','auth-title','auth-description','auth-privacy'].map(key=>['#'+key,{}]));
   elements['#auth-form'].elements={email:{value:'guest@example.test'},password:{value:'password'}};
   globalThis.location={search:'?convite='+id,origin:'https://example.test'};
   globalThis.document={querySelector:key=>elements[key]};

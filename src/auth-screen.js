@@ -1,6 +1,6 @@
 import {invitationId,invitationUrl} from './invitation-links.js';
 
-export function renderAuthScreen({supabase,onSignedIn}) {
+export function renderAuthScreen({supabase,onSignedIn,onPrivacy}) {
   const invite=invitationId(location.search);
   let mode=invite?'signup':'login';
   const app=document.querySelector('#app');
@@ -11,11 +11,13 @@ export function renderAuthScreen({supabase,onSignedIn}) {
       <label>Senha<input required type="password" name="password" minlength="6" placeholder="Mínimo de 6 caracteres"></label>
       <p id="auth-feedback" role="status"></p><button class="primary-btn" type="submit" id="auth-submit"></button>
       <button class="auth-signup" type="button" id="auth-toggle"></button></form>
-    <small class="auth-privacy">Seus dados financeiros ficam protegidos por políticas de acesso do espaço.</small></div>
+    <small class="auth-privacy">Seus dados financeiros ficam protegidos por políticas de acesso do espaço.</small>
+    <button class="auth-signup" type="button" id="auth-privacy">Privacidade e dados</button></div>
     <div class="auth-art"><span class="auth-sun">✳</span><div class="auth-art-copy"><b>Um plano mais leve<br>começa com clareza.</b><span>Receitas, contas e metas num só lugar.</span></div></div>
     </main>`;
   const form=document.querySelector('#auth-form'), feedback=document.querySelector('#auth-feedback');
   const submit=document.querySelector('#auth-submit'), toggle=document.querySelector('#auth-toggle');
+  document.querySelector('#auth-privacy').onclick=()=>onPrivacy?.();
   function update(){
     const signup=mode==='signup';
     document.querySelector('#auth-eyebrow').textContent=invite?'CONVITE':'ACESSO SEGURO';
