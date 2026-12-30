@@ -29,4 +29,11 @@
   .income-row .status{justify-self:start}
   .income-row .expense-status-button{width:32px;height:32px}
 }
-
+.planning-receipts{margin-top:16px}
+.planning-receipt{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid #e8ebe4}
+.planning-receipt>div{flex:1;min-width:0}
+.planning-receipt small,.income-destination{display:block;color:#758071;font-size:10px;font-weight:400;margin-top:3px}
+.planning-receipt>b{white-space:nowrap;font-size:13px}
+.planning-receipt button{width:32px;height:32px}
+.trial-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;margin-bottom:16px;border:1px solid #e6d5bd;background:#f8f1e7;border-radius:8px;color:#785b34;font-size:11px}
+.trial-banner button{border:0;background:transparent;color:inherit;text-decoration:underline;font-size:11px;cursor:pointer}

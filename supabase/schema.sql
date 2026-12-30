@@ -41,6 +41,7 @@ create table if not exists public.expenses (
   amount bigint not null check (amount > 0),
   category text not null default 'Outros',
   due_date date not null,
+  paid_date date,
   status text not null default 'pending' check (status in ('pending','awaiting','paid')),
   essential boolean not null default true,
   recurrence text not null default 'once' check (recurrence in ('once','weekly','monthly','annual')),
@@ -59,6 +60,7 @@ create table if not exists public.expense_occurrences (
   essential boolean,
   reminder boolean,
   due_date_override date,
+  paid_date date,
   updated_at timestamptz not null default now(),
   updated_by uuid default auth.uid() references auth.users(id) on delete set null,
   primary key (expense_id, occurrence_date)
@@ -82,6 +84,12 @@ create table if not exists public.income (
   received_amount bigint not null default 0 check (received_amount >= 0),
   expected_date date not null,
   received_date date,
+  allocation_type text not null default 'unassigned',
+  destination_month date,
+  constraint income_allocation_valid check (
+    (allocation_type = 'month' and destination_month is not null and extract(day from destination_month) = 1)
+    or (allocation_type in ('unassigned','reserve') and destination_month is null)
+  ),
   status text not null default 'expected' check (status in ('expected','received')),
   recurrence text not null default 'once' check (recurrence in ('once','weekly','monthly','annual')),
   created_by uuid not null default auth.uid() references auth.users(id),
@@ -186,5 +194,4 @@ create policy expense_revisions_editor_update on public.expense_revisions for up
   select 1 from public.expenses e where e.id = expense_id and app_private.has_space_role(e.space_id, array['admin','editor'])
 ));
 grant select,insert,update on public.expense_revisions to authenticated;
-
 

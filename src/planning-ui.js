@@ -1,0 +1,76 @@
+import { localDate, nextMonth, receiptDate, allocationMonth, dashboardIncome, cashExpenses } from './planning.js';
+
+export function incomePlanningFields(income, defaultDate) {
+  const type = income ? (income.allocation_type || 'unassigned') : 'month';
+  const month = income?.destination_month?.slice(0,7) || nextMonth(income?.expected_date?.slice(0,7) || defaultDate.slice(0,7));
+  return `<label>Data efetiva do recebimento<input type="date" name="received_date" value="${income?.received_date || ''}"></label>
+    <label>Destino do dinheiro<select name="allocation_type">
+      <option value="month" ${type==='month'?'selected':''}>Mês de planejamento</option>
+      <option value="reserve" ${type==='reserve'?'selected':''}>Reserva</option>
+      <option value="unassigned" ${type==='unassigned'?'selected':''}>Sem destino definido</option>
+    </select></label>
+    <label>Mês de destino<input type="month" name="destination_month" value="${month}" ${type!=='month'?'disabled':''}></label>`;
+}
+
+export function bindIncomePlanning(form) {
+  const type=form.elements.allocation_type, month=form.elements.destination_month, date=form.elements.received_date, received=form.elements.received;
+  const sync=()=>{
+    month.disabled=type.value!=='month';
+    month.required=type.value==='month';
+    date.required=received.checked;
+  };
+  type.addEventListener('change',sync);
+  received.addEventListener('change',()=>{
+    if(received.checked && !date.value) date.value=localDate();
+    sync();
+  });
+  sync();
+}
+
+export function allocationLabel(row) {
+  if(row.allocation_type==='reserve') return 'Reserva';
+  if(!row.destination_month || row.allocation_type!=='month') return 'Sem destino definido';
+  const [y,m]=row.destination_month.split('-').map(Number);
+  return new Intl.DateTimeFormat('pt-BR',{month:'long',year:'numeric'}).format(new Date(y,m-1,1));
+}
+
+export function renderPlanningDashboard(ctx) {
+  const {state,money,esc,selectMonth,calendarRows,monthName,currentDate,total,billRow}=ctx;
+  const cash=state.dashboardView==='cash';
+  const ir=dashboardIncome(state.income,state.month,cash?'cash':'plan');
+  const calendar=calendarRows();
+  const er=cash?cashExpenses(state.expenses,state.occurrenceStatuses,state.expenseRevisions,calendar,state.month):calendar;
+  const received=total(ir.filter(r=>r.status==='received'),'received_amount');
+  const planned=total(ir,'expected_amount'), spent=total(er), essential=total(er.filter(r=>r.essential));
+  const reserves=state.income.filter(r=>r.allocation_type==='reserve' && r.status==='received' && receiptDate(r)?.startsWith(state.month));
+  const estimated=(cash && (ir.some(r=>r.status==='received'&&!r.received_date)||er.some(r=>!r.paid_date)));
+  const fallback=!cash && ir.some(r=>!r.allocation_type||r.allocation_type==='unassigned');
+  const dateOf=r=>cash?(r.paid_date||r.due_date):r.due_date;
+  const bins=[1,8,15,22,29].map(start=>({start,value:total(er.filter(r=>{const d=Number(dateOf(r)?.slice(8,10));return d>=start&&d<start+7}))})).filter(b=>b.start<=new Date(currentDate().getFullYear(),currentDate().getMonth()+1,0).getDate());
+  const max=Math.max(1,...bins.map(b=>b.value));
+  const cats=[...new Set(er.map(r=>r.category))].map(name=>({name,value:total(er.filter(r=>r.category===name))})).sort((a,b)=>b.value-a.value);
+  const label=monthName(currentDate());
+  return `<div class="page-heading"><div><div class="eyebrow">SEU PANORAMA</div><h1>Visão geral <span>✦</span></h1><p>Receitas e despesas de ${label}.</p></div><div class="heading-right">${selectMonth()}<button class="primary-btn" data-action="quick-add">＋ Adicionar gasto</button></div></div>
+    <div class="expense-view-switch"><span>VISUALIZAR POR</span><div class="expense-view-tabs" aria-label="Modo do dashboard">
+      <button class="${cash?'':'active'}" aria-pressed="${!cash}" data-action="dashboard-plan">Planejamento mensal</button>
+      <button class="${cash?'active':''}" aria-pressed="${cash}" data-action="dashboard-cash">Fluxo de caixa</button>
+    </div></div>
+    <p class="recurrence-note">${cash?'Entradas confirmadas pela data efetiva e saídas pagas pela data de pagamento.':'Receitas pelo mês de destino e despesas pelo vencimento no mês calendário.'}
+    ${estimated?' Datas antigas sem confirmação usam a data prevista ou o vencimento. Edite para informar a data real.':''}
+    ${fallback?' Receitas sem destino usam provisoriamente o mês do recebimento ou da previsão.':''}</p>
+    <section class="metric-grid">
+      <article class="metric-card balance-card"><div class="metric-head"><span>${cash?'Saldo do fluxo':'Saldo planejado'}</span><span class="metric-symbol">↗</span></div><div class="metric-value">${money(received-spent)}</div><div class="metric-foot">${cash?'Entradas menos saídas pagas':'Recebido destinado ao mês menos despesas do mês'}</div></article>
+      <article class="metric-card"><div class="metric-head"><span>Receitas recebidas</span><span class="metric-symbol green">↗</span></div><div class="metric-value">${money(received)}</div><div class="metric-foot">Previsão ${money(planned)}</div></article>
+      <article class="metric-card"><div class="metric-head"><span>${cash?'Despesas pagas':'Despesas do mês'}</span><span class="metric-symbol orange">↘</span></div><div class="metric-value">${money(spent)}</div><div class="metric-foot">${er.length} lançamentos</div></article>
+    </section>
+    <section class="content-grid"><article class="panel trend-panel"><div class="panel-head"><div><h2>Distribuição das despesas</h2><p>Por faixa de dias do mês</p></div><button class="subtle-btn" data-page="expenses">Ver contas ↗</button></div>
+      <div class="bars">${bins.map(b=>`<div class="bar-wrap"><b>${money(b.value)}</b><div class="bar" style="height:${Math.max(4,b.value/max*100)}%"></div><small>${b.start}–${Math.min(b.start+6,new Date(currentDate().getFullYear(),currentDate().getMonth()+1,0).getDate())}</small></div>`).join('')}</div>
+    </article><article class="panel split-panel"><div class="panel-head"><div><h2>Para onde vai</h2><p>Distribuição por categoria</p></div></div>
+      <div class="category-list">${cats.map(c=>`<div class="category-line"><span class="cat-dot" style="background:#708c69"></span><span>${esc(c.name)}</span><b>${money(c.value)}</b><div class="cat-track"><i style="width:${c.value/Math.max(spent,1)*100}%;background:#708c69"></i></div></div>`).join('')||'<div class="empty">Sem despesas neste período.</div>'}</div>
+      <div class="panel-bottom-note"><span>Essenciais</span><b>${money(essential)}</b><span>Não essenciais</span><b>${money(spent-essential)}</b></div>
+    </article></section>
+    <section class="panel planning-receipts"><div class="panel-head"><div><h2>Receitas deste período</h2><p>Um lançamento por pagamento</p></div><button class="subtle-btn" data-page="income">Receitas ↗</button></div>
+      ${ir.map(r=>`<div class="planning-receipt"><div><b>${esc(r.source)}</b><small>Recebimento ${esc(receiptDate(r))} · Destino ${esc(allocationLabel(r))}</small></div><b>${money(r.status==='received'?r.received_amount:r.expected_amount)}</b><button class="expense-status-button" data-income-edit="${esc(r.id)}" aria-label="Editar receita" ${state.role==='viewer'?'disabled':''}>✎</button></div>`).join('')||'<div class="empty">Nenhuma receita neste período.</div>'}
+      ${!cash&&reserves.length?`<p class="modal-hint">Recebido neste mês e destinado à reserva ${money(total(reserves,'received_amount'))}. Não entra no saldo planejado.</p>`:''}
+    </section>`;
+}

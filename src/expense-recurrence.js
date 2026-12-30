@@ -56,6 +56,7 @@ export function resolveExpenseOccurrence(expense, scheduledDate, occurrences = {
   }
   return {...row, id:`${expense.id}::${scheduledDate}`,
     due_date:record?.due_date_override || scheduledDate,
+    paid_date:record?.paid_date || (scheduledDate===expense.due_date ? expense.paid_date : null),
     status:record?.status || (scheduledDate===expense.due_date ? expense.status : 'pending'),
     recurring:true, recurrenceOccurrence:scheduledDate!==expense.due_date,
     recurrenceParentId:expense.id, scheduledDate};
@@ -87,4 +88,3 @@ export function expandExpenses(expenses, start, end, occurrences = {}, revisions
   }
   return rows;
 }
-
