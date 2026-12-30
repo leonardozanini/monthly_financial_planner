@@ -44,6 +44,7 @@ create table if not exists public.expenses (
   status text not null default 'pending' check (status in ('pending','awaiting','paid')),
   essential boolean not null default true,
   recurrence text not null default 'once' check (recurrence in ('once','weekly','monthly','annual')),
+  recurrence_end_date date check (recurrence_end_date is null or recurrence_end_date >= due_date),
   reminder boolean not null default false,
   created_by uuid not null default auth.uid() references auth.users(id),
   created_at timestamptz not null default now()
@@ -52,9 +53,26 @@ create table if not exists public.expense_occurrences (
   expense_id uuid not null references public.expenses(id) on delete cascade,
   occurrence_date date not null,
   status text not null default 'pending' check (status in ('pending','awaiting','paid')),
+  description text check (description is null or length(trim(description)) between 1 and 160),
+  amount bigint check (amount is null or amount > 0),
+  category text,
+  essential boolean,
+  reminder boolean,
+  due_date_override date,
   updated_at timestamptz not null default now(),
   updated_by uuid default auth.uid() references auth.users(id) on delete set null,
   primary key (expense_id, occurrence_date)
+);
+create table if not exists public.expense_revisions (
+  expense_id uuid not null references public.expenses(id) on delete cascade,
+  effective_date date not null,
+  description text not null check (length(trim(description)) between 1 and 160),
+  amount bigint not null check (amount > 0),
+  category text not null,
+  essential boolean not null,
+  reminder boolean not null,
+  updated_at timestamptz not null default now(),
+  primary key (expense_id, effective_date)
 );
 create table if not exists public.income (
   id uuid primary key default gen_random_uuid(),
@@ -104,6 +122,7 @@ alter table public.space_invites enable row level security;
 alter table public.space_settings enable row level security;
 alter table public.expenses enable row level security;
 alter table public.expense_occurrences enable row level security;
+alter table public.expense_revisions enable row level security;
 alter table public.income enable row level security;
 
 create policy spaces_read on public.spaces for select to authenticated using (created_by=(select auth.uid()) or app_private.is_space_member(id));
@@ -155,5 +174,17 @@ create policy expense_occurrences_editor_update on public.expense_occurrences fo
   select 1 from public.expenses e where e.id = expense_id and app_private.has_space_role(e.space_id, array['admin','editor'])
 ));
 grant select,insert,update on public.expense_occurrences to authenticated;
+create policy expense_revisions_read on public.expense_revisions for select to authenticated using (exists (
+  select 1 from public.expenses e where e.id = expense_id and app_private.is_space_member(e.space_id)
+));
+create policy expense_revisions_editor_add on public.expense_revisions for insert to authenticated with check (exists (
+  select 1 from public.expenses e where e.id = expense_id and app_private.has_space_role(e.space_id, array['admin','editor'])
+));
+create policy expense_revisions_editor_update on public.expense_revisions for update to authenticated using (exists (
+  select 1 from public.expenses e where e.id = expense_id and app_private.has_space_role(e.space_id, array['admin','editor'])
+)) with check (exists (
+  select 1 from public.expenses e where e.id = expense_id and app_private.has_space_role(e.space_id, array['admin','editor'])
+));
+grant select,insert,update on public.expense_revisions to authenticated;
 
 

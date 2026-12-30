@@ -1,6 +1,6 @@
 import './style.css';
 import { supabase } from './supabase.js';
-import { expandWeeklyExpenses } from './expense-recurrence.js';
+import { expandExpenses, resolveExpenseOccurrence } from './expense-recurrence.js';
 
 const today = new Date();
 const money = n => new Intl.NumberFormat(state.settings.locale || 'pt-BR', { style: 'currency', currency: state.settings.currency || 'BRL' }).format((Number(n) || 0) / 100);
@@ -9,18 +9,18 @@ const monthName = d => new Intl.DateTimeFormat('pt-BR',{month:'long',year:'numer
 const iso = (day, offset=0) => { const d = new Date(today.getFullYear(),today.getMonth()+offset,day); return d.toISOString().slice(0,10); };
 const sample = {expenses:[],income:[],settings:{salary_min:0,pay_frequency:'monthly',pay_day:5,currency:'EUR',locale:'pt-BR'}};
 const demoStorageKey='meu-espaco-financeiro-demo-v2';
-let state={...sample, expenses:[],income:[],occurrenceStatuses:{},settings:{...sample.settings}, page:'overview', month:monthKey(today), expenseView:'financial', user:null, workspace:'Meu espaço', role:'admin', demo:!supabase};
+let state={...sample, expenses:[],income:[],occurrenceStatuses:{},expenseRevisions:{},settings:{...sample.settings}, page:'overview', month:monthKey(today), expenseView:'financial', user:null, workspace:'Meu espaço', role:'admin', demo:!supabase};
 let bootPromise=null;
 if(!supabase){try{const saved=JSON.parse(localStorage.getItem(demoStorageKey)||'null');if(saved){state={...state,...saved,settings:{...state.settings,...saved.settings},demo:true}}}catch{}}
-function saveDemo(){if(supabase)return;try{localStorage.setItem(demoStorageKey,JSON.stringify({expenses:state.expenses,income:state.income,occurrenceStatuses:state.occurrenceStatuses,settings:state.settings}))}catch{}}
+function saveDemo(){if(supabase)return;try{localStorage.setItem(demoStorageKey,JSON.stringify({expenses:state.expenses,income:state.income,occurrenceStatuses:state.occurrenceStatuses,expenseRevisions:state.expenseRevisions,settings:state.settings}))}catch{}}
 let toastTimer;
 const icons={overview:'◫',expenses:'▤',income:'↗',insights:'◌',members:'♧'};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function currentDate(){const [y,m]=state.month.split('-').map(Number);return new Date(y,m-1,1)}
 function inRows(){return state.income.filter(x=>(x.expected_date||'').startsWith(state.month))}
 function addDays(date,days){return new Date(date.getFullYear(),date.getMonth(),date.getDate()+days)}
-function monthRows(){const weeks=weekWindows();if(!weeks.length)return[];const start=weeks[0].start,end=addDays(weeks.at(-1).start,7);return expandWeeklyExpenses(state.expenses,start,end,state.occurrenceStatuses).filter(x=>expenseMonth(x.due_date)===state.month)}
-function calendarRows(){const start=currentDate(),end=new Date(start.getFullYear(),start.getMonth()+1,1);return expandWeeklyExpenses(state.expenses,start,end,state.occurrenceStatuses)}
+function monthRows(){const weeks=weekWindows();if(!weeks.length)return[];const start=weeks[0].start,end=addDays(weeks.at(-1).start,7);return expandExpenses(state.expenses,start,end,state.occurrenceStatuses,state.expenseRevisions).filter(x=>expenseMonth(x.due_date)===state.month)}
+function calendarRows(){const start=currentDate(),end=new Date(start.getFullYear(),start.getMonth()+1,1);return expandExpenses(state.expenses,start,end,state.occurrenceStatuses,state.expenseRevisions)}
 function weekStartForDate(date){return addDays(date,-((date.getDay()-4+7)%7))}
 function expenseMonth(dateString){const date=new Date(dateString+'T12:00:00');return monthKey(addDays(weekStartForDate(date),3))}
 function weekRangeLabel(start,end){const fmt=d=>`${String(d.getDate()).padStart(2,'0')} ${new Intl.DateTimeFormat('pt-BR',{month:'short'}).format(d).replace('.','')}`;const sameYear=start.getFullYear()===end.getFullYear();return `${fmt(start)}${sameYear?'':' '+start.getFullYear()} – ${fmt(end)}${sameYear?'':' '+end.getFullYear()}`}
@@ -45,23 +45,24 @@ function billRow(x){
   const d=new Date(x.due_date+'T12:00:00'),day=String(d.getDate()).padStart(2,'0'),mon=new Intl.DateTimeFormat('pt-BR',{month:'short'}).format(d).replace('.','');
   const status=expenseStatusLabels[x.status]?x.status:'pending';
   const actions=[['paid','✓','Marcar como pago'],['awaiting','!','Marcar como aguardando débito'],['pending','×','Marcar como pendente']].map(([value,icon,label])=>`<button type="button" class="expense-status-button ${value} ${status===value?'selected':''}" data-expense-status="${value}" data-expense-id="${esc(x.id)}" aria-label="${label}: ${esc(x.description)}" title="${label}" aria-pressed="${status===value}" ${state.role==='viewer'?'disabled':''}>${icon}</button>`).join('');
-  return `<div class="bill-row"><div class="date-tile"><b>${day}</b><small>${mon}</small></div><div class="bill-icon ${x.essential?'ess':'fun'}">${x.essential?'◈':'✳'}</div><div class="bill-info"><b>${esc(x.description)}</b><small>${esc(x.category)} ${x.recurrenceOccurrence?'· repetição semanal':x.reminder?'· lembrete ativado':''}</small></div><b class="bill-amount">${money(x.amount)}</b><span class="status ${status}">${expenseStatusLabels[status]}</span><div class="expense-status-actions" aria-label="Alterar situação">${actions}</div></div>`;
+  const frequency={weekly:'semanal',monthly:'mensal',annual:'anual'}[x.recurrence];
+  return `<div class="bill-row"><div class="date-tile"><b>${day}</b><small>${mon}</small></div><div class="bill-icon ${x.essential?'ess':'fun'}">${x.essential?'◈':'✳'}</div><div class="bill-info"><b>${esc(x.description)}</b><small>${esc(x.category)} ${frequency?'· recorrência '+frequency:x.reminder?'· lembrete ativado':''}</small></div><b class="bill-amount">${money(x.amount)}</b><span class="status ${status}">${expenseStatusLabels[status]}</span><div class="expense-status-actions" aria-label="Alterar situação">${actions}<button type="button" class="expense-status-button edit" data-expense-edit="${esc(x.id)}" aria-label="Editar ${esc(x.description)}" title="Editar despesa" ${state.role==='viewer'?'disabled':''}>✎</button></div></div>`;
 }
 function expensesPage(){
   const financial=state.expenseView==='financial';
   const rows=financial?monthRows():calendarRows();
-  const hasWeekly=rows.some(x=>x.recurrenceOccurrence||x.recurrence==='weekly');
+  const hasRecurring=rows.some(x=>x.recurring);
   const weeks=financial?weekWindows().map(w=>({...w,rows:rows.filter(x=>weekNo(x.due_date)===w.n)})).filter(w=>w.rows.length):[];
   const content=financial
     ? `<section class="panel weekly-panel"><div class="panel-head"><div><h2>Contas por semana</h2><p>Períodos de quinta a quarta, alinhados ao pagamento semanal</p></div><span class="legend"><i></i> Valor semanal</span></div><div class="weekly-chart">${chartBars()}</div></section><div class="week-groups">${weeks.map(w=>`<section class="panel week-card"><div class="week-head"><div class="week-number">0${w.n}</div><div><h2>Semana ${w.n}</h2><p>${weekRangeLabel(w.start,w.end)} • ${w.rows.length} ${w.rows.length===1?'conta':'contas'}</p></div><b>${money(total(w.rows))}</b></div><div class="bill-list">${w.rows.sort((a,b)=>a.due_date.localeCompare(b.due_date)).map(x=>billRow(x)).join('')}</div></section>`).join('')||'<div class="empty">Nenhuma despesa neste período financeiro.</div>'}</div>`
     : `<section class="panel list-panel"><div class="panel-head"><div><h2>Contas do mês</h2><p>Vencimentos de ${monthName(currentDate())}, em ordem de data</p></div></div><div class="bill-list">${rows.slice().sort((a,b)=>a.due_date.localeCompare(b.due_date)).map(x=>billRow(x)).join('')||'<div class="empty">Nenhuma despesa neste mês.</div>'}</div></section>`;
-  return `<div class="page-heading"><div><div class="eyebrow">ORGANIZAÇÃO</div><h1>Contas e despesas</h1><p>Acompanhe vencimentos e mantenha tudo em dia.</p></div><div class="heading-right">${selectMonth()}<button class="primary-btn" data-action="quick-add">＋ Nova despesa</button></div></div><div class="expense-view-switch"><span>VISUALIZAR POR</span><div class="expense-view-tabs" role="tablist" aria-label="Organização das despesas"><button role="tab" aria-pressed="${financial}" class="${financial?'active':''}" data-action="expense-view-financial">Ciclos financeiros</button><button role="tab" aria-pressed="${!financial}" class="${!financial?'active':''}" data-action="expense-view-calendar">Mês calendário</button></div></div><p class="recurrence-note">✓ Pago · ! Aguardando débito · × Pendente. Use os botões de cada conta para alterar sua situação.${hasWeekly?' As repetições semanais têm situação individual.':''}</p><div class="summary-strip expense-summary"><div><span>Despesas no período</span><b>${money(total(rows))}</b></div><div><span>Contas</span><b>${rows.length}</b></div><div><span>Pendentes</span><b>${rows.filter(x=>x.status==='pending').length}</b></div><div><span>Aguardando débito</span><b>${rows.filter(x=>x.status==='awaiting').length}</b></div><div><span>Pagas</span><b>${rows.filter(x=>x.status==='paid').length}</b></div></div>${content}`
+  return `<div class="page-heading"><div><div class="eyebrow">ORGANIZAÇÃO</div><h1>Contas e despesas</h1><p>Acompanhe vencimentos e mantenha tudo em dia.</p></div><div class="heading-right">${selectMonth()}<button class="primary-btn" data-action="quick-add">＋ Nova despesa</button></div></div><div class="expense-view-switch"><span>VISUALIZAR POR</span><div class="expense-view-tabs" role="tablist" aria-label="Organização das despesas"><button role="tab" aria-pressed="${financial}" class="${financial?'active':''}" data-action="expense-view-financial">Ciclos financeiros</button><button role="tab" aria-pressed="${!financial}" class="${!financial?'active':''}" data-action="expense-view-calendar">Mês calendário</button></div></div><p class="recurrence-note">✓ Pago · ! Aguardando débito · × Pendente. Use os botões de cada conta para alterar sua situação.${hasRecurring?' Cada ocorrência da série tem situação individual.':''}</p><div class="summary-strip expense-summary"><div><span>Despesas no período</span><b>${money(total(rows))}</b></div><div><span>Contas</span><b>${rows.length}</b></div><div><span>Pendentes</span><b>${rows.filter(x=>x.status==='pending').length}</b></div><div><span>Aguardando débito</span><b>${rows.filter(x=>x.status==='awaiting').length}</b></div><div><span>Pagas</span><b>${rows.filter(x=>x.status==='paid').length}</b></div></div>${content}`
 }function incomePage(){const rows=inRows();return `<div class="page-heading"><div><div class="eyebrow">ENTRADAS</div><h1>Receitas</h1><p>Veja o que está previsto e o que já entrou.</p></div><div class="heading-right">${selectMonth()}<button class="primary-btn" data-action="add-income">＋ Nova receita</button></div></div><section class="metric-grid income-metrics"><article class="metric-card"><div class="metric-head"><span>Previsão salarial mínima</span><span class="metric-symbol green">◎</span></div><div class="metric-value">${money(state.settings.salary_min)}</div><div class="metric-foot">Recebimento ${state.settings.pay_frequency==='weekly'?'semanal':'mensal'} • dia ${state.settings.pay_day}</div><button class="mini-edit" data-action="settings">Editar previsão ↗</button></article><article class="metric-card"><div class="metric-head"><span>Recebido no período</span><span class="metric-symbol green">↗</span></div><div class="metric-value">${money(total(rows,'received_amount'))}</div><div class="metric-foot">${rows.filter(x=>x.status==='received').length} fontes confirmadas</div></article><article class="metric-card"><div class="metric-head"><span>A receber</span><span class="metric-symbol orange">◷</span></div><div class="metric-value">${money(rows.filter(x=>x.status!=='received').reduce((a,x)=>a+x.expected_amount,0))}</div><div class="metric-foot">${rows.filter(x=>x.status!=='received').length} receitas previstas</div></article></section><section class="panel table-panel"><div class="panel-head"><div><h2>Fontes de receita</h2><p>Previsão e recebimentos de ${monthName(currentDate())}</p></div></div><div class="table-head"><span>FONTE</span><span>DATA PREVISTA</span><span>PREVISTO</span><span>RECEBIDO</span><span>SITUAÇÃO</span><span></span></div>${rows.map(x=>`<div class="income-row"><div><span class="income-icon">↗</span><b>${esc(x.source)}</b></div><span>${new Date(x.expected_date+'T12:00:00').toLocaleDateString('pt-BR')}</span><b>${money(x.expected_amount)}</b><b>${money(x.received_amount)}</b><span class="status ${x.status==='received'?'paid':'pending'}">${x.status==='received'?'Recebido':'Previsto'}</span><button class="row-more" data-action="toggle-income" data-id="${x.id}">···</button></div>`).join('')||'<div class="empty">Nenhuma receita neste período.</div>'}</section>`}
 function insightsPage(){const rows=monthRows(), non=rows.filter(x=>!x.essential), byCat=[...new Set(non.map(x=>x.category))].map(c=>({c,v:total(non.filter(x=>x.category===c))})).sort((a,b)=>b.v-a.v);const top=byCat[0];return `<div class="page-heading"><div><div class="eyebrow">CLAREZA FINANCEIRA</div><h1>Análise de gastos</h1><p>Pistas baseadas nos seus próprios lançamentos.</p></div><div class="heading-right">${selectMonth()}</div></div><section class="insight-hero"><div class="insight-orb">✳</div><div><div class="eyebrow">UM PONTO DE ATENÇÃO</div><h2>${top?`Você registrou ${money(top.v)} em ${esc(top.c.toLowerCase())}.`:'Seus dados estão começando a aparecer.'}</h2><p>${top?`Essa categoria está marcada como não essencial em ${non.filter(x=>x.category===top.c).length} lançamento(s) deste período. Revise assinaturas e compras dessa categoria para identificar algo que não está usando.`:'Registre receitas e despesas para receber uma análise descritiva das categorias.'}</p><small>Esta observação usa apenas ${rows.length} lançamento(s) de ${monthName(currentDate())} e não é aconselhamento financeiro profissional.</small></div></section><div class="insight-grid"><article class="panel"><div class="panel-head"><div><h2>Não essenciais</h2><p>Marcadas como opcionais nos lançamentos</p></div><span class="big-insight">${money(total(non))}</span></div>${non.map(x=>`<div class="insight-row"><span class="insight-dot"></span><div><b>${esc(x.description)}</b><small>${esc(x.category)}</small></div><strong>${money(x.amount)}</strong></div>`).join('')||'<div class="empty">Nenhum lançamento não essencial.</div>'}</article><article class="panel"><div class="panel-head"><div><h2>Composição do mês</h2><p>Essenciais e não essenciais</p></div></div><div class="composition"><div class="composition-number">${Math.round(total(non)/Math.max(total(rows),1)*100)}<small>%</small></div><p>das despesas estão marcadas como não essenciais</p><div class="composition-bar"><i style="width:${total(non)/Math.max(total(rows),1)*100}%"></i></div><div class="composition-legend"><span><i></i> Essenciais ${money(total(rows.filter(x=>x.essential)))}</span><span><i></i> Opcionais ${money(total(non))}</span></div></div></article></div>`}
 function membersPage(){return `<div class="page-heading"><div><div class="eyebrow">ESPAÇO COMPARTILHADO</div><h1>Pessoas</h1><p>Cuide de quem pode consultar e editar os dados da casa.</p></div><button class="primary-btn" data-action="invite">＋ Convidar pessoa</button></div><section class="panel access-banner"><div class="access-icon">♧</div><div><b>Seus dados, só com quem você escolheu.</b><p>O banco aplica políticas de acesso por espaço. Cada pessoa tem um nível de permissão definido.</p></div><span class="secure-pill">● Protegido por RLS</span></section><section class="panel members-panel"><div class="panel-head"><div><h2>Membros do espaço</h2><p>${state.demo?'2 pessoas':'Membros com acesso a este espaço'}</p></div></div><div class="member-row"><div class="avatar">L</div><div class="member-info"><b>${esc(state.user?.email||founder)}</b><small>Fundador do espaço</small></div><span class="member-role admin-role">Administrador</span><span class="member-tag">Você</span></div><div class="member-row"><div class="avatar member-second">A</div><div class="member-info"><b>Ana Zanini</b><small>ana.zanini@email.com</small></div><span class="member-role editor-role">Editor</span><button class="row-more" data-action="role-menu">···</button></div><div class="roles-info"><b>Níveis de acesso</b><div><span class="member-role admin-role">Administrador</span> gerencia espaço e membros</div><div><span class="member-role editor-role">Editor</span> consulta e altera lançamentos</div><div><span class="member-role viewer-role">Visualizador</span> consulta sem alterar</div></div></section><section class="panel admin-panel"><div class="admin-mark">⚙</div><div><b>Administração do espaço</b><p>Configurações, calendário de recebimento e moeda deste espaço.</p></div><button class="outline-btn" data-action="settings">Configurar espaço ↗</button></section>`}
 function render(){const pages={overview:dashboard,expenses:expensesPage,income:incomePage,insights:insightsPage,members:membersPage};document.querySelector('#app').innerHTML=`${nav()}<main class="main-area">${topbar()}<div class="page-content">${pages[state.page]()}<footer>Feito para trazer mais clareza ao dia a dia <span>✳</span> <small>${state.demo?'Modo demonstração':'Conectado com segurança'}</small></footer></div></main><nav class="mobile-nav">${[['overview','Início'],['expenses','Contas'],['income','Receitas'],['insights','Análise'],['members','Pessoas']].map(([p,l])=>`<button data-page="${p}" class="${state.page===p?'active':''}"><span>${icons[p]}</span>${l}</button>`).join('')}</nav><div class="toast"></div>`;bind()}
 function openModal(title,body,save='Salvar',onSave=saveModal){document.body.insertAdjacentHTML('beforeend',`<div class="modal-backdrop" data-action="close-modal"><section class="modal" role="dialog" aria-modal="true"><div class="modal-head"><h2>${title}</h2><button class="close-modal" data-action="close-modal">×</button></div>${body}<div class="modal-actions"><button class="outline-btn" data-action="close-modal">Cancelar</button><button class="primary-btn" data-action="modal-save">${save}</button></div></section></div>`);const backdrop=document.querySelector('.modal-backdrop:last-of-type');backdrop.querySelector('[data-action="modal-save"]').onclick=onSave;backdrop.querySelectorAll('[data-action="close-modal"]').forEach(button=>button.onclick=()=>backdrop.remove());backdrop.addEventListener('click',e=>{if(e.target===backdrop)backdrop.remove()})}
-function expenseModal(){openModal('Adicionar despesa',`<form id="expense-form" class="form-grid"><label class="full">Descrição<input required name="description" placeholder="Ex.: Café, mercado, aluguel" /></label><label>Valor<input required name="amount" inputmode="decimal" placeholder="0,00" /></label><label>Categoria<select name="category"><option>Alimentação</option><option>Mercado</option><option>Moradia</option><option>Contas básicas</option><option>Financiamentos</option><option>Transporte</option><option>Saúde</option><option>Assinaturas</option><option>Lojas</option><option>Outros</option></select></label><label>Vencimento<input required type="date" name="due_date" value="${iso(today.getDate())}" /></label><label>Recorrência<select name="recurrence"><option value="once">Pontual</option><option value="monthly">Mensal</option><option value="weekly">Semanal — a cada 7 dias</option><option value="annual">Anual</option></select></label><label class="check-label"><input type="checkbox" name="essential" checked /> Despesa essencial</label><label class="check-label"><input type="checkbox" name="reminder" /> Lembrar antes do vencimento</label><label class="check-label"><input type="checkbox" name="paid" /> Já foi paga</label></form><p class="modal-hint">Uma despesa semanal é repetida a cada 7 dias, a partir deste vencimento. As ocorrências aparecem nos meses e ciclos correspondentes.</p>`)}
+function expenseModal(){openModal('Adicionar despesa',`<form id="expense-form" class="form-grid"><label class="full">Descrição<input required name="description" placeholder="Ex.: Café, mercado, aluguel" /></label><label>Valor<input required name="amount" inputmode="decimal" placeholder="0,00" /></label><label>Categoria<select name="category"><option>Alimentação</option><option>Mercado</option><option>Moradia</option><option>Contas básicas</option><option>Financiamentos</option><option>Transporte</option><option>Saúde</option><option>Assinaturas</option><option>Lojas</option><option>Outros</option></select></label><label>Vencimento<input required type="date" name="due_date" value="${iso(today.getDate())}" /></label><label>Recorrência<select name="recurrence"><option value="once">Pontual</option><option value="monthly">Mensal</option><option value="weekly">Semanal — a cada 7 dias</option><option value="annual">Anual</option></select></label><label class="check-label"><input type="checkbox" name="essential" checked /> Despesa essencial</label><label class="check-label"><input type="checkbox" name="reminder" /> Lembrar antes do vencimento</label><label class="check-label"><input type="checkbox" name="paid" /> Já foi paga</label></form><p class="modal-hint">A recorrência mensal usa o dia deste vencimento. Em meses curtos, usa o último dia. Você pode editar uma ocorrência ou as próximas pelo lápis.</p>`)}
 function incomeModal(){openModal('Adicionar receita',`<form id="income-form" class="form-grid"><label class="full">Fonte de renda<input required name="source" placeholder="Ex.: Salário, freelance" /></label><label>Valor previsto<input required name="expected_amount" inputmode="decimal" placeholder="0,00" /></label><label>Valor recebido<input name="received_amount" inputmode="decimal" placeholder="0,00" /></label><label>Data prevista<input required type="date" name="expected_date" value="${iso(20)}" /></label><label class="check-label"><input type="checkbox" name="received" /> Já recebi</label></form>`)}
 function settingsModal(){openModal('Configurar espaço',`<form id="settings-form" class="form-grid"><label>Previsão salarial mínima<input name="salary_min" inputmode="decimal" value="${(state.settings.salary_min/100).toFixed(2).replace('.',',')}" /></label><label>Frequência<select name="pay_frequency"><option value="monthly" ${state.settings.pay_frequency==='monthly'?'selected':''}>Mensal</option><option value="weekly" ${state.settings.pay_frequency==='weekly'?'selected':''}>Semanal</option></select></label><label>Dia do recebimento<input type="number" min="1" max="28" name="pay_day" value="${state.settings.pay_day}" /></label><label>Moeda<select name="currency"><option value="EUR" ${state.settings.currency==='EUR'?'selected':''}>EUR — Euro</option><option value="BRL" ${state.settings.currency==='BRL'?'selected':''}>BRL — Real</option><option value="USD" ${state.settings.currency==='USD'?'selected':''}>USD — Dólar</option></select></label></form><p class="modal-hint">A moeda atualiza todos os valores apresentados no espaço. As semanas usam o dia de recebimento como âncora.</p>`)}
 function inviteModal(){openModal('Convidar pessoa',`<form id="invite-form" class="form-grid"><label class="full">Email<input required type="email" name="email" placeholder="pessoa@email.com" /></label><label class="full">Nível de acesso<select name="role"><option value="editor">Editor — pode editar lançamentos</option><option value="viewer">Visualizador — apenas consulta</option></select></label></form><p class="modal-hint">O acesso fica pendente para esse email e é aceito ao entrar com email confirmado. Configure SMTP para enviar uma mensagem de convite.</p>`,'Adicionar pessoa')}
@@ -69,31 +70,122 @@ function cents(v){return Math.round(Number(String(v||'0').replace(/\./g,'').repl
 async function persist(table,row){if(!supabase||state.demo)return {error:null};return await supabase.from(table).insert({...row,space_id:state.spaceId})}
 async function loadOccurrenceStatuses(){
   if(!supabase||!state.spaceId)return;
-  const {data,error}=await supabase.from('expense_occurrences').select('expense_id,occurrence_date,status,expenses!inner(space_id)').eq('expenses.space_id',state.spaceId);
-  if(error)throw error;
-  state.occurrenceStatuses=Object.fromEntries((data||[]).map(row=>[`${row.expense_id}:${row.occurrence_date}`,row.status]));
+  const [occurrences,revisions]=await Promise.all([
+    supabase.from('expense_occurrences').select('*,expenses!inner(space_id)').eq('expenses.space_id',state.spaceId),
+    supabase.from('expense_revisions').select('*,expenses!inner(space_id)').eq('expenses.space_id',state.spaceId)
+  ]);
+  if(occurrences.error||revisions.error)throw occurrences.error||revisions.error;
+  state.occurrenceStatuses=Object.fromEntries((occurrences.data||[]).map(row=>[`${row.expense_id}:${row.occurrence_date}`,row]));
+  state.expenseRevisions={};
+  for(const row of revisions.data||[])(state.expenseRevisions[row.expense_id]??=[]).push(row);
 }
 const savingExpenseStatuses=new Set();
+function occurrencePayload(expense,date,status,extra={}){
+  return {expense_id:expense.id,occurrence_date:date,status,updated_at:new Date().toISOString(),...(state.user?{updated_by:state.user.id}:{}),...extra};
+}
+function expenseFields(row){return {description:row.description,amount:row.amount,category:row.category,essential:row.essential,reminder:row.reminder}}
 async function setExpenseStatus(id,status){
   if(!Object.prototype.hasOwnProperty.call(expenseStatusLabels,status)||state.role==='viewer'||savingExpenseStatuses.has(id))return;
   const [expenseId,occurrenceDate]=id.split('::');
   const expense=state.expenses.find(row=>row.id===expenseId);
   if(!expense)return;
+  const resolved=occurrenceDate?resolveExpenseOccurrence(expense,occurrenceDate,state.occurrenceStatuses,state.expenseRevisions):null;
+  const payload=occurrenceDate?occurrencePayload(expense,occurrenceDate,status,status==='paid'?expenseFields(resolved):{}):null;
   savingExpenseStatuses.add(id);
   try{
     if(supabase&&!state.demo){
       const result=occurrenceDate
-        ? await supabase.from('expense_occurrences').upsert({expense_id:expenseId,occurrence_date:occurrenceDate,status,updated_at:new Date().toISOString(),updated_by:state.user.id},{onConflict:'expense_id,occurrence_date'}).select('status').single()
+        ? await supabase.from('expense_occurrences').upsert(payload,{onConflict:'expense_id,occurrence_date'}).select('status').single()
         : await supabase.from('expenses').update({status}).eq('id',expenseId).eq('space_id',state.spaceId).select('id').single();
       if(result.error)throw result.error;
     }
-    if(occurrenceDate)state.occurrenceStatuses[`${expenseId}:${occurrenceDate}`]=status;
+    if(occurrenceDate){
+      const key=`${expenseId}:${occurrenceDate}`,previous=state.occurrenceStatuses[key];
+      state.occurrenceStatuses[key]={...(typeof previous==='object'?previous:{}),...payload};
+    }
     else expense.status=status;
     saveDemo();render();toast(`Situação atualizada para ${expenseStatusLabels[status]}`);
   }catch{toast('Não foi possível atualizar a situação. Confira sua conexão e permissão.')}
   finally{savingExpenseStatuses.delete(id)}
 }
+function openExpenseEdit(id){
+  if(state.role==='viewer')return;
+  const row=[...monthRows(),...calendarRows()].find(item=>item.id===id);
+  if(!row)return;
+  const source=state.expenses.find(item=>item.id===(row.recurrenceParentId||row.id));
+  if(!source)return;
+  const categories=['Alimentação','Mercado','Moradia','Contas básicas','Financiamentos','Transporte','Saúde','Assinaturas','Lojas','Outros'];
+  if(!categories.includes(row.category))categories.push(row.category);
+  openModal('Editar despesa',`<form id="edit-expense-form" class="form-grid">
+    ${row.recurring?`<label class="full">Aplicar a<select name="scope"><option value="one">Somente esta ocorrência</option><option value="future">Esta e as próximas</option><option value="end">Encerrar após esta ocorrência</option>${source.recurrence_end_date?'<option value="resume">Retomar recorrência</option>':''}</select></label>`:''}
+    <label class="full">Descrição<input required maxlength="160" name="description" value="${esc(row.description)}"></label>
+    <label>Valor<input required inputmode="decimal" name="amount" value="${(row.amount/100).toFixed(2).replace('.',',')}"></label>
+    <label>Categoria<select name="category">${categories.map(c=>`<option ${c===row.category?'selected':''}>${esc(c)}</option>`).join('')}</select></label>
+    <label>Vencimento<input required type="date" name="due_date" value="${row.due_date}"></label>
+    <label class="check-label"><input type="checkbox" name="essential" ${row.essential?'checked':''}> Despesa essencial</label>
+    <label class="check-label"><input type="checkbox" name="reminder" ${row.reminder?'checked':''}> Lembrar antes do vencimento</label>
+  </form><p class="modal-hint">Alterações nas próximas ocorrências mantêm o dia da série. Para mudar uma data específica, escolha somente esta ocorrência. Pagamentos já registrados são preservados.</p>`,
+  'Salvar',()=>saveExpenseEdit(row,source));
+  const form=document.querySelector('#edit-expense-form');
+  form.elements.scope?.addEventListener('change',()=>{
+    const scope=form.elements.scope.value;
+    form.elements.due_date.disabled=scope!=='one';
+    for(const name of ['description','amount','category','essential','reminder'])form.elements[name].disabled=['end','resume'].includes(scope);
+  });
+}
+async function saveExpenseEdit(row,source){
+  const form=document.querySelector('#edit-expense-form');
+  if(!form||!form.reportValidity())return;
+  const data=Object.fromEntries(new FormData(form)),scope=data.scope||'one';
+  const fields={description:data.description?.trim(),amount:cents(data.amount),category:data.category,essential:form.elements.essential.checked,reminder:form.elements.reminder.checked};
+  if(!['end','resume'].includes(scope)&&(!fields.description||fields.amount<=0)){toast('Informe descrição e valor válidos');return}
+  const button=document.querySelector('.modal [data-action="modal-save"]');
+  if(button.disabled)return;
+  button.disabled=true;
+  const remote=async (request)=>{const result=await request;if(result.error)throw result.error;return result.data};
+  try{
+    if(scope==='end'||scope==='resume'){
+      const end=scope==='end'?row.scheduledDate:null;
+      if(supabase&&!state.demo)await remote(supabase.from('expenses').update({recurrence_end_date:end}).eq('id',source.id).eq('space_id',state.spaceId).select('id').single());
+      source.recurrence_end_date=end;
+    }else if(!row.recurring){
+      const update={...fields,due_date:data.due_date};
+      if(supabase&&!state.demo)await remote(supabase.from('expenses').update(update).eq('id',source.id).eq('space_id',state.spaceId).select('id').single());
+      Object.assign(source,update);
+    }else if(scope==='one'){
+      const payload=occurrencePayload(source,row.scheduledDate,row.status,{...fields,due_date_override:data.due_date===row.scheduledDate?null:data.due_date});
+      if(supabase&&!state.demo)await remote(supabase.from('expense_occurrences').upsert(payload,{onConflict:'expense_id,occurrence_date'}).select('expense_id').single());
+      state.occurrenceStatuses[`${source.id}:${row.scheduledDate}`]=payload;
+    }else{
+      // Snapshot paid occurrences before changing the series.
+      const paidDates=new Set();
+      if(source.status==='paid'&&source.due_date>=row.scheduledDate)paidDates.add(source.due_date);
+      for(const [key,value] of Object.entries(state.occurrenceStatuses)){
+        const record=typeof value==='string'?{status:value}:value;
+        if(key.startsWith(source.id+':')&&record.status==='paid'){
+          const date=key.slice(source.id.length+1);
+          if(date>=row.scheduledDate)paidDates.add(date);
+        }
+      }
+      const snapshots=[...paidDates].map(date=>{
+        const resolved=resolveExpenseOccurrence(source,date,state.occurrenceStatuses,state.expenseRevisions);
+        if(resolved.status!=='paid')return null;
+        return occurrencePayload(source,date,'paid',{...expenseFields(resolved),due_date_override:resolved.due_date===date?null:resolved.due_date});
+      }).filter(Boolean);
+      if(snapshots.length&&supabase&&!state.demo)await remote(supabase.from('expense_occurrences').upsert(snapshots,{onConflict:'expense_id,occurrence_date'}));
+      for(const record of snapshots)state.occurrenceStatuses[`${source.id}:${record.occurrence_date}`]=record;
+      const revision={expense_id:source.id,effective_date:row.scheduledDate,updated_at:new Date().toISOString(),...fields};
+      if(supabase&&!state.demo)await remote(supabase.from('expense_revisions').upsert(revision,{onConflict:'expense_id,effective_date'}).select('expense_id').single());
+      const revisions=state.expenseRevisions[source.id]||[];
+      state.expenseRevisions[source.id]=[...revisions.filter(r=>r.effective_date!==row.scheduledDate),revision];
+    }
+    saveDemo();document.querySelector('.modal-backdrop')?.remove();render();toast(scope==='end'?'Recorrência encerrada':scope==='resume'?'Recorrência retomada':'Despesa atualizada');
+  }catch{toast('Não foi possível salvar. Confira sua conexão e permissão.')}
+  finally{button.disabled=false}
+}
 document.addEventListener('click',event=>{
+  const edit=event.target.closest('[data-expense-edit]');
+  if(edit&&!edit.disabled){openExpenseEdit(edit.dataset.expenseEdit);return}
   const button=event.target.closest('[data-expense-status]');
   if(button&&!button.disabled)setExpenseStatus(button.dataset.expenseId,button.dataset.expenseStatus);
 });
