@@ -65,16 +65,16 @@ export function allocationLabel(row) {
 }
 
 export function renderPlanningDashboard(ctx) {
-  const {state,money,esc,selectMonth,calendarRows,monthName,currentDate,total,billRow}=ctx;
+  const {state,money,esc,selectMonth,calendarRows,monthName,currentDate,total,billRow,incomeRows}=ctx;
   const cash=state.dashboardView==='cash';
-  const ir=sortIncomeByDate(dashboardIncome(state.income,state.month,cash?'cash':'plan'),r=>r.status==='received'?receiptDate(r):r.expected_date);
+  const ir=sortIncomeByDate(dashboardIncome(incomeRows,state.month,cash?'cash':'plan'),r=>r.status==='received'?receiptDate(r):r.expected_date);
   const calendar=calendarRows();
   const er=cash?cashExpenses(state.expenses,state.occurrenceStatuses,state.expenseRevisions,calendar,state.month):calendar;
   const received=total(ir.filter(r=>r.status==='received'),'received_amount');
   const planned=total(ir,'expected_amount'), spent=total(er), essential=total(er.filter(r=>r.essential&&!isInvestment(r)));
   const investments=er.filter(isInvestment);
   const nonEssential=total(er.filter(r=>!r.essential&&!isInvestment(r)));
-  const reserves=state.income.filter(r=>r.allocation_type==='reserve' && r.status==='received' && receiptDate(r)?.startsWith(state.month));
+  const reserves=incomeRows.filter(r=>r.allocation_type==='reserve' && r.status==='received' && receiptDate(r)?.startsWith(state.month));
   const estimated=(cash && (ir.some(r=>r.status==='received'&&!r.received_date)||er.some(r=>!r.paid_date)));
   const fallback=!cash && ir.some(r=>!r.allocation_type||r.allocation_type==='unassigned');
   const dateOf=r=>cash?(r.paid_date||r.due_date):r.due_date;

@@ -37,4 +37,5 @@
 .planning-receipt button{width:32px;height:32px}
 .trial-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;margin-bottom:16px;border:1px solid #e6d5bd;background:#f8f1e7;border-radius:8px;color:#785b34;font-size:11px}
 .trial-banner button{border:0;background:transparent;color:inherit;text-decoration:underline;font-size:11px;cursor:pointer}
+[data-frequency-end][hidden]{display:none}
 .panel-bottom-note{flex-wrap:wrap}
