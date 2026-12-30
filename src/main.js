@@ -1,5 +1,5 @@
 import './style.css';
-import { localDate } from './planning.js';
+import { localDate, sortIncomeByDate } from './planning.js';
 import { incomePlanningFields, bindIncomePlanning, allocationLabel, renderPlanningDashboard } from './planning-ui.js';
 import { supabase } from './supabase.js';
 import { expandExpenses, resolveExpenseOccurrence } from './expense-recurrence.js';
@@ -26,7 +26,7 @@ let toastTimer;
 const icons={overview:'◫',expenses:'▤',income:'↗',insights:'◌',members:'♧'};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function currentDate(){const [y,m]=state.month.split('-').map(Number);return new Date(y,m-1,1)}
-function inRows(){return state.income.filter(x=>(x.expected_date||'').startsWith(state.month))}
+function inRows(){return sortIncomeByDate(state.income.filter(x=>(x.expected_date||'').startsWith(state.month)))}
 function addDays(date,days){return new Date(date.getFullYear(),date.getMonth(),date.getDate()+days)}
 function monthRows(){const weeks=weekWindows();if(!weeks.length)return[];const start=weeks[0].start,end=addDays(weeks.at(-1).start,7);return expandExpenses(state.expenses,start,end,state.occurrenceStatuses,state.expenseRevisions).filter(x=>expenseMonth(x.due_date)===state.month)}
 function calendarRows(){const start=currentDate(),end=new Date(start.getFullYear(),start.getMonth()+1,1);return expandExpenses(state.expenses,start,end,state.occurrenceStatuses,state.expenseRevisions)}

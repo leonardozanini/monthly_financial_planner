@@ -21,6 +21,12 @@ export function dashboardIncome(rows, month, view) {
     ? (row.status === 'received' ? receiptDate(row) : row.expected_date)?.startsWith(month)
     : allocationMonth(row) === month);
 }
+export function sortIncomeByDate(rows, dateOf = row => row.expected_date) {
+  return [...rows].sort((a,b) => {
+    const first=dateOf(a)||'9999-12-31', second=dateOf(b)||'9999-12-31';
+    return first.localeCompare(second);
+  });
+}
 export function cashExpenses(rows, occurrences, revisions, calendarRows, month) {
   const candidates = new Map(calendarRows.map(row => [row.id, row]));
   const byId = new Map(rows.map(row => [row.id, row]));

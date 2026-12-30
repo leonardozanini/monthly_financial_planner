@@ -1,7 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { allocationMonth, dashboardIncome, cashExpenses, nextMonth } from '../src/planning.js';
+import { allocationMonth, dashboardIncome, cashExpenses, nextMonth, sortIncomeByDate } from '../src/planning.js';
 import { expandExpenses } from '../src/expense-recurrence.js';
+
+test('income is ordered by date without changing stored entries',()=>{
+  const rows=[{id:'late',expected_date:'2027-01-29'},{id:'early',expected_date:'2027-01-01'},{id:'middle',expected_date:'2027-01-15'}];
+  assert.deepEqual(sortIncomeByDate(rows).map(r=>r.id),['early','middle','late']);
+  assert.equal(rows[0].id,'late');
+});
 
 test('one receipt appears in cash month and its destination month',()=>{
   const rows=[{id:'one',status:'received',expected_date:'2027-01-01',received_date:'2026-12-31',allocation_type:'month',destination_month:'2027-02-01'}];

@@ -1,4 +1,4 @@
-import { localDate, nextMonth, receiptDate, allocationMonth, dashboardIncome, cashExpenses } from './planning.js';
+import { localDate, nextMonth, receiptDate, allocationMonth, dashboardIncome, cashExpenses, sortIncomeByDate } from './planning.js';
 
 export function incomePlanningFields(income, defaultDate) {
   const type = income ? (income.allocation_type || 'unassigned') : 'month';
@@ -37,7 +37,7 @@ export function allocationLabel(row) {
 export function renderPlanningDashboard(ctx) {
   const {state,money,esc,selectMonth,calendarRows,monthName,currentDate,total,billRow}=ctx;
   const cash=state.dashboardView==='cash';
-  const ir=dashboardIncome(state.income,state.month,cash?'cash':'plan');
+  const ir=sortIncomeByDate(dashboardIncome(state.income,state.month,cash?'cash':'plan'),r=>r.status==='received'?receiptDate(r):r.expected_date);
   const calendar=calendarRows();
   const er=cash?cashExpenses(state.expenses,state.occurrenceStatuses,state.expenseRevisions,calendar,state.month):calendar;
   const received=total(ir.filter(r=>r.status==='received'),'received_amount');
