@@ -5,7 +5,7 @@ import { expandIncomeForMonth } from './income-recurrence.js';
 import { incomeFrequencyFields, bindIncomeFrequency, frequencyLabel } from './income-ui.js';
 import { createIncomeActions } from './income-actions.js';
 import { supabase } from './supabase.js';
-import { expandExpenses, resolveExpenseOccurrence } from './expense-recurrence.js';
+import { expandExpenses, resolveExpenseOccurrence, expenseStatusLabels } from './expense-recurrence.js';
 
 const today = new Date();
 const money = n => new Intl.NumberFormat(state.settings.locale || 'pt-BR', { style: 'currency', currency: state.settings.currency || 'BRL' }).format((Number(n) || 0) / 100);
