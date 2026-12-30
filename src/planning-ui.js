@@ -1,4 +1,5 @@
 import { localDate, nextMonth, receiptDate, allocationMonth, dashboardIncome, cashExpenses, sortIncomeByDate, isInvestment } from './planning.js';
+import { renderDistributionChart } from './distribution-chart.js';
 
 const categoryColors = {
   'Moradia':'#b96c45', 'Mercado':'#39805b', 'Alimentação':'#bc8235',
@@ -78,8 +79,8 @@ export function renderPlanningDashboard(ctx) {
   const estimated=(cash && (ir.some(r=>r.status==='received'&&!r.received_date)||er.some(r=>!r.paid_date)));
   const fallback=!cash && ir.some(r=>!r.allocation_type||r.allocation_type==='unassigned');
   const dateOf=r=>cash?(r.paid_date||r.due_date):r.due_date;
-  const bins=[1,8,15,22,29].map(start=>({start,value:total(er.filter(r=>{const d=Number(dateOf(r)?.slice(8,10));return d>=start&&d<start+7}))})).filter(b=>b.start<=new Date(currentDate().getFullYear(),currentDate().getMonth()+1,0).getDate());
-  const max=Math.max(1,...bins.map(b=>b.value));
+  const lastDay=new Date(currentDate().getFullYear(),currentDate().getMonth()+1,0).getDate();
+  const bins=[1,8,15,22,29].filter(start=>start<=lastDay).map(start=>({start,end:Math.min(start+6,lastDay),value:total(er.filter(r=>{const d=Number(dateOf(r)?.slice(8,10));return d>=start&&d<start+7}))}));
   const cats=[...new Set(er.map(r=>r.category))].map(name=>({name,value:total(er.filter(r=>r.category===name))})).sort((a,b)=>b.value-a.value);
   const label=monthName(currentDate());
   return `<div class="page-heading"><div><div class="eyebrow">SEU PANORAMA</div><h1>Visão geral <span>✦</span></h1><p>Receitas e despesas de ${label}.</p></div><div class="heading-right">${selectMonth()}<button class="primary-btn" data-action="quick-add">＋ Adicionar gasto</button></div></div>
@@ -95,8 +96,8 @@ export function renderPlanningDashboard(ctx) {
       <article class="metric-card"><div class="metric-head"><span>Receitas recebidas</span><span class="metric-symbol green">↗</span></div><div class="metric-value">${money(received)}</div><div class="metric-foot">Previsão ${money(planned)}</div></article>
       <article class="metric-card"><div class="metric-head"><span>${cash?'Despesas pagas':'Despesas do mês'}</span><span class="metric-symbol orange">↘</span></div><div class="metric-value">${money(spent)}</div><div class="metric-foot">${er.length} lançamentos</div></article>
     </section>
-    <section class="content-grid"><article class="panel trend-panel"><div class="panel-head"><div><h2>Distribuição das despesas</h2><p>Por faixa de dias do mês</p></div><button class="subtle-btn" data-page="expenses">Ver contas ↗</button></div>
-      <div class="bars">${bins.map(b=>`<div class="bar-wrap"><b>${money(b.value)}</b><div class="bar" style="height:${Math.max(4,b.value/max*100)}%"></div><small>${b.start}–${Math.min(b.start+6,new Date(currentDate().getFullYear(),currentDate().getMonth()+1,0).getDate())}</small></div>`).join('')}</div>
+    <section class="content-grid"><article class="panel trend-panel distribution-panel"><div class="panel-head"><div><h2>Distribuição das despesas</h2><p>Por faixa de dias do mês</p></div><button class="subtle-btn" data-page="expenses">Ver contas ↗</button></div>
+      ${renderDistributionChart(bins,money)}
     </article><article class="panel split-panel"><div class="panel-head"><div><h2>Para onde vai</h2><p>Distribuição por categoria</p></div></div>
       <div class="category-list">${cats.map(c=>`<div class="category-line"><span class="cat-dot" style="background:${categoryColor(c.name)}"></span><span>${esc(c.name)}</span><b>${money(c.value)}</b><div class="cat-track"><i style="width:${c.value/Math.max(spent,1)*100}%;background:${categoryColor(c.name)}"></i></div></div>`).join('')||'<div class="empty">Sem despesas neste período.</div>'}</div>
       <div class="panel-bottom-note"><span>Essenciais</span><b>${money(essential)}</b><span>Não essenciais</span><b>${money(nonEssential)}</b><span>Investimentos</span><b>${money(total(investments))}</b></div>
