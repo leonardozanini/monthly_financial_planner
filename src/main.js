@@ -1,6 +1,9 @@
 import './style.css';
 import { localDate, sortIncomeByDate, investmentCategory, isInvestment } from './planning.js';
 import { incomePlanningFields, bindIncomePlanning, allocationLabel, renderPlanningDashboard } from './planning-ui.js';
+import { expandIncomeForMonth } from './income-recurrence.js';
+import { incomeFrequencyFields, bindIncomeFrequency, frequencyLabel } from './income-ui.js';
+import { createIncomeActions } from './income-actions.js';
 import { supabase } from './supabase.js';
 import { expandExpenses, resolveExpenseOccurrence } from './expense-recurrence.js';
 
@@ -11,7 +14,7 @@ const monthName = d => new Intl.DateTimeFormat('pt-BR',{month:'long',year:'numer
 const iso = (day, offset=0) => { const d = new Date(today.getFullYear(),today.getMonth()+offset,day); return d.toISOString().slice(0,10); };
 const sample = {expenses:[],income:[],settings:{salary_min:0,pay_frequency:'monthly',pay_day:5,currency:'EUR',locale:'pt-BR'}};
 const demoStorageKey='meu-espaco-financeiro-demo-v2';
-let state={...sample, expenses:[],income:[],occurrenceStatuses:{},expenseRevisions:{},settings:{...sample.settings}, page:'overview', month:monthKey(today), expenseView:'financial', user:null, workspace:'Meu espaço', role:'admin', demo:!supabase};
+let state={...sample, expenses:[],income:[],incomeOverrides:{},occurrenceStatuses:{},expenseRevisions:{},settings:{...sample.settings}, page:'overview', month:monthKey(today), expenseView:'financial', user:null, workspace:'Meu espaço', role:'admin', demo:!supabase};
 let bootPromise=null;
 if(!supabase){try{const saved=JSON.parse(localStorage.getItem(demoStorageKey)||'null');if(saved){state={...state,...saved,settings:{...state.settings,...saved.settings},demo:true}}}catch{}}
 function saveDemo(){if(supabase)return;try{localStorage.setItem(demoStorageKey,JSON.stringify({expenses:state.expenses,income:state.income,occurrenceStatuses:state.occurrenceStatuses,expenseRevisions:state.expenseRevisions,settings:state.settings}))}catch{}}
@@ -19,7 +22,9 @@ let toastTimer;
 const icons={overview:'◫',expenses:'▤',income:'↗',insights:'◌',members:'♧'};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function currentDate(){const [y,m]=state.month.split('-').map(Number);return new Date(y,m-1,1)}
-function inRows(){return sortIncomeByDate(state.income.filter(x=>(x.expected_date||'').startsWith(state.month)))}
+function incomeMonthRows(){return expandIncomeForMonth(state.income,state.incomeOverrides||{},state.month)}
+function findIncomeRow(id){return incomeMonthRows().find(row=>row.id===id)||state.income.find(row=>row.id===id)}
+function inRows(){return sortIncomeByDate(incomeMonthRows().filter(x=>(x.expected_date||'').startsWith(state.month)))}
 function addDays(date,days){return new Date(date.getFullYear(),date.getMonth(),date.getDate()+days)}
 function monthRows(){const weeks=weekWindows();if(!weeks.length)return[];const start=weeks[0].start,end=addDays(weeks.at(-1).start,7);return expandExpenses(state.expenses,start,end,state.occurrenceStatuses,state.expenseRevisions).filter(x=>expenseMonth(x.due_date)===state.month)}
 function calendarRows(){const start=currentDate(),end=new Date(start.getFullYear(),start.getMonth()+1,1);return expandExpenses(state.expenses,start,end,state.occurrenceStatuses,state.expenseRevisions)}
@@ -35,7 +40,7 @@ function topbar(){return `<header class="topbar"><div class="mobile-brand"><div 
 function selectMonth(){return `<label class="month-control"><span>PERÍODO</span><button data-action="prev-month">‹</button><b>${monthName(currentDate())}</b><button data-action="next-month">›</button></label><label class="currency-control"><span>MOEDA</span><select class="currency-select" aria-label="Moeda de exibição"><option value="EUR" ${state.settings.currency==='EUR'?'selected':''}>€ EUR</option><option value="BRL" ${state.settings.currency==='BRL'?'selected':''}>R$ BRL</option><option value="USD" ${state.settings.currency==='USD'?'selected':''}>$ USD</option></select></label>`}
 function chartBars(){const rows=monthRows(),weeks=weekWindows().map(w=>({...w,rows:rows.filter(x=>weekNo(x.due_date)===w.n)}));const max=Math.max(...weeks.map(w=>total(w.rows)),1);return `<div class="bars">${weeks.map(w=>`<div class="bar-wrap"><b>${money(total(w.rows)).replace(',00','')}</b><div class="bar ${w.n===Math.ceil(weeks.length/2)?'bar-current':''}" style="height:${Math.max(7,total(w.rows)/max*100)}%"></div><small>Sem ${w.n}<br>${weekRangeLabel(w.start,w.end)}</small></div>`).join('')}</div>`}
 function categoryChart(){const rows=monthRows(), cats=[...new Set(rows.map(x=>x.category))].map(c=>({name:c,value:total(rows.filter(x=>x.category===c))})).sort((a,b)=>b.value-a.value);const colors=['#708c69','#e2a35a','#6f8796','#c98974','#a49bc3','#d1c5a5'];return `<div class="category-list">${cats.slice(0,5).map((c,i)=>`<div class="category-line"><span class="cat-dot" style="background:${colors[i]} "></span><span>${esc(c.name)}</span><b>${money(c.value)}</b><div class="cat-track"><i style="width:${Math.max(5,c.value/Math.max(1,total(rows))*100)}%;background:${colors[i]}"></i></div></div>`).join('')}</div>`}
-function dashboard(){return renderPlanningDashboard({state,money,esc,selectMonth,calendarRows,monthName,currentDate,total,billRow})}
+function dashboard(){return renderPlanningDashboard({state,money,esc,selectMonth,calendarRows,monthName,currentDate,total,billRow,incomeRows:incomeMonthRows()})}
 function billRow(x){
   const d=new Date(x.due_date+'T12:00:00'),day=String(d.getDate()).padStart(2,'0'),mon=new Intl.DateTimeFormat('pt-BR',{month:'short'}).format(d).replace('.','');
   const status=expenseStatusLabels[x.status]?x.status:'pending';
@@ -52,7 +57,7 @@ function expensesPage(){
     ? `<section class="panel weekly-panel"><div class="panel-head"><div><h2>Contas por semana</h2><p>Períodos de quinta a quarta, alinhados ao pagamento semanal</p></div><span class="legend"><i></i> Valor semanal</span></div><div class="weekly-chart">${chartBars()}</div></section><div class="week-groups">${weeks.map(w=>`<section class="panel week-card"><div class="week-head"><div class="week-number">0${w.n}</div><div><h2>Semana ${w.n}</h2><p>${weekRangeLabel(w.start,w.end)} • ${w.rows.length} ${w.rows.length===1?'conta':'contas'}</p></div><b>${money(total(w.rows))}</b></div><div class="bill-list">${w.rows.sort((a,b)=>a.due_date.localeCompare(b.due_date)).map(x=>billRow(x)).join('')}</div></section>`).join('')||'<div class="empty">Nenhuma despesa neste período financeiro.</div>'}</div>`
     : `<section class="panel list-panel"><div class="panel-head"><div><h2>Contas do mês</h2><p>Vencimentos de ${monthName(currentDate())}, em ordem de data</p></div></div><div class="bill-list">${rows.slice().sort((a,b)=>a.due_date.localeCompare(b.due_date)).map(x=>billRow(x)).join('')||'<div class="empty">Nenhuma despesa neste mês.</div>'}</div></section>`;
   return `<div class="page-heading"><div><div class="eyebrow">ORGANIZAÇÃO</div><h1>Contas e despesas</h1><p>Acompanhe vencimentos e mantenha tudo em dia.</p></div><div class="heading-right">${selectMonth()}<button class="primary-btn" data-action="quick-add">＋ Nova despesa</button></div></div><div class="expense-view-switch"><span>VISUALIZAR POR</span><div class="expense-view-tabs" role="tablist" aria-label="Organização das despesas"><button role="tab" aria-pressed="${financial}" class="${financial?'active':''}" data-action="expense-view-financial">Ciclos financeiros</button><button role="tab" aria-pressed="${!financial}" class="${!financial?'active':''}" data-action="expense-view-calendar">Mês calendário</button></div></div><p class="recurrence-note">✓ Pago · ! Aguardando débito · × Pendente. Use os botões de cada conta para alterar sua situação.${hasRecurring?' Cada ocorrência da série tem situação individual.':''}</p><div class="summary-strip expense-summary"><div><span>Despesas no período</span><b>${money(total(rows))}</b></div><div><span>Contas</span><b>${rows.length}</b></div><div><span>Pendentes</span><b>${rows.filter(x=>x.status==='pending').length}</b></div><div><span>Aguardando débito</span><b>${rows.filter(x=>x.status==='awaiting').length}</b></div><div><span>Pagas</span><b>${rows.filter(x=>x.status==='paid').length}</b></div></div>${content}`
-}function incomePage(){const rows=inRows();return `<div class="page-heading"><div><div class="eyebrow">ENTRADAS</div><h1>Receitas</h1><p>Veja o que está previsto e o que já entrou.</p></div><div class="heading-right">${selectMonth()}<button class="primary-btn" data-action="add-income">＋ Nova receita</button></div></div><section class="metric-grid income-metrics"><article class="metric-card"><div class="metric-head"><span>Previsão salarial mínima</span><span class="metric-symbol green">◎</span></div><div class="metric-value">${money(state.settings.salary_min)}</div><div class="metric-foot">Recebimento ${state.settings.pay_frequency==='weekly'?'semanal':'mensal'} • dia ${state.settings.pay_day}</div><button class="mini-edit" data-action="settings">Editar previsão ↗</button></article><article class="metric-card"><div class="metric-head"><span>Recebido no período</span><span class="metric-symbol green">↗</span></div><div class="metric-value">${money(total(rows.filter(x=>x.status==='received'),'received_amount'))}</div><div class="metric-foot">${rows.filter(x=>x.status==='received').length} fontes confirmadas</div></article><article class="metric-card"><div class="metric-head"><span>A receber</span><span class="metric-symbol orange">◷</span></div><div class="metric-value">${money(rows.filter(x=>x.status!=='received').reduce((a,x)=>a+x.expected_amount,0))}</div><div class="metric-foot">${rows.filter(x=>x.status!=='received').length} receitas previstas</div></article></section><section class="panel table-panel"><div class="panel-head"><div><h2>Fontes de receita</h2><p>Previsão e recebimentos de ${monthName(currentDate())}. Valores informados são preservados ao mudar a situação.</p></div></div><div class="table-head"><span>FONTE</span><span>DATA PREVISTA</span><span>PREVISTO</span><span>RECEBIDO</span><span>SITUAÇÃO</span><span></span></div>${rows.map(x=>`<div class="income-row"><div><span class="income-icon">↗</span><b>${esc(x.source)}<small class="income-destination">Destino · ${esc(allocationLabel(x))}</small></b></div><span>${new Date(x.expected_date+'T12:00:00').toLocaleDateString('pt-BR')}</span><b>${money(x.expected_amount)}</b><b>${money(x.received_amount)}</b><span class="status ${x.status==='received'?'paid':'pending'}">${x.status==='received'?'Recebido':'Previsto'}</span><div class="income-actions"><button type="button" class="expense-status-button edit" data-income-edit="${esc(x.id)}" title="Editar receita" aria-label="Editar receita" ${state.role==='viewer'?'disabled':''}>✎</button><button type="button" class="expense-status-button ${x.status==='received'?'pending':'paid'} selected" data-income-status="${x.status==='received'?'expected':'received'}" data-income-id="${esc(x.id)}" title="${x.status==='received'?'Marcar como previsto':'Confirmar recebimento'}" aria-label="${x.status==='received'?'Marcar como previsto':'Confirmar recebimento'}" ${state.role==='viewer'?'disabled':''}>${x.status==='received'?'↶':'✓'}</button></div></div>`).join('')||'<div class="empty">Nenhuma receita neste período.</div>'}</section>`}
+}function incomePage(){const rows=inRows();return `<div class="page-heading"><div><div class="eyebrow">ENTRADAS</div><h1>Receitas</h1><p>Veja o que está previsto e o que já entrou.</p></div><div class="heading-right">${selectMonth()}<button class="primary-btn" data-action="add-income">＋ Nova receita</button></div></div><section class="metric-grid income-metrics"><article class="metric-card"><div class="metric-head"><span>Previsão salarial mínima</span><span class="metric-symbol green">◎</span></div><div class="metric-value">${money(state.settings.salary_min)}</div><div class="metric-foot">Recebimento ${state.settings.pay_frequency==='weekly'?'semanal':'mensal'} • dia ${state.settings.pay_day}</div><button class="mini-edit" data-action="settings">Editar previsão ↗</button></article><article class="metric-card"><div class="metric-head"><span>Recebido no período</span><span class="metric-symbol green">↗</span></div><div class="metric-value">${money(total(rows.filter(x=>x.status==='received'),'received_amount'))}</div><div class="metric-foot">${rows.filter(x=>x.status==='received').length} fontes confirmadas</div></article><article class="metric-card"><div class="metric-head"><span>A receber</span><span class="metric-symbol orange">◷</span></div><div class="metric-value">${money(rows.filter(x=>x.status!=='received').reduce((a,x)=>a+x.expected_amount,0))}</div><div class="metric-foot">${rows.filter(x=>x.status!=='received').length} receitas previstas</div></article></section><section class="panel table-panel"><div class="panel-head"><div><h2>Fontes de receita</h2><p>Previsão e recebimentos de ${monthName(currentDate())}. Valores informados são preservados ao mudar a situação.</p></div></div><div class="table-head"><span>FONTE</span><span>DATA PREVISTA</span><span>PREVISTO</span><span>RECEBIDO</span><span>SITUAÇÃO</span><span></span></div>${rows.map(x=>`<div class="income-row"><div><span class="income-icon">↗</span><b>${esc(x.source)}<small class="income-destination">${esc(frequencyLabel(x))} · Destino · ${esc(allocationLabel(x))}</small></b></div><span>${new Date(x.expected_date+'T12:00:00').toLocaleDateString('pt-BR')}</span><b>${money(x.expected_amount)}</b><b>${money(x.received_amount)}</b><span class="status ${x.status==='received'?'paid':'pending'}">${x.status==='received'?'Recebido':'Previsto'}</span><div class="income-actions">${x.recurrenceParentId?`<button type="button" class="expense-status-button" data-income-series="${esc(x.recurrenceParentId)}" title="Configurar série" aria-label="Configurar série" ${state.role==='viewer'?'disabled':''}>↻</button>`:''}<button type="button" class="expense-status-button edit" data-income-edit="${esc(x.id)}" title="Editar receita" aria-label="Editar receita" ${state.role==='viewer'?'disabled':''}>✎</button><button type="button" class="expense-status-button ${x.status==='received'?'pending':'paid'} selected" data-income-status="${x.status==='received'?'expected':'received'}" data-income-id="${esc(x.id)}" title="${x.status==='received'?'Marcar como previsto':'Confirmar recebimento'}" aria-label="${x.status==='received'?'Marcar como previsto':'Confirmar recebimento'}" ${state.role==='viewer'?'disabled':''}>${x.status==='received'?'↶':'✓'}</button></div></div>`).join('')||'<div class="empty">Nenhuma receita neste período.</div>'}</section>`}
 function insightsPage(){const rows=monthRows().filter(x=>!isInvestment(x)), non=rows.filter(x=>!x.essential), byCat=[...new Set(non.map(x=>x.category))].map(c=>({c,v:total(non.filter(x=>x.category===c))})).sort((a,b)=>b.v-a.v);const top=byCat[0];return `<div class="page-heading"><div><div class="eyebrow">CLAREZA FINANCEIRA</div><h1>Análise de gastos</h1><p>Pistas sobre gastos de consumo. Investimentos ficam fora desta análise.</p></div><div class="heading-right">${selectMonth()}</div></div><section class="insight-hero"><div class="insight-orb">✳</div><div><div class="eyebrow">UM PONTO DE ATENÇÃO</div><h2>${top?`Você registrou ${money(top.v)} em ${esc(top.c.toLowerCase())}.`:'Seus dados estão começando a aparecer.'}</h2><p>${top?`Essa categoria está marcada como não essencial em ${non.filter(x=>x.category===top.c).length} lançamento(s) deste período. Revise assinaturas e compras dessa categoria para identificar algo que não está usando.`:'Registre receitas e despesas para receber uma análise descritiva das categorias.'}</p><small>Esta observação usa apenas ${rows.length} lançamento(s) de ${monthName(currentDate())} e não é aconselhamento financeiro profissional.</small></div></section><div class="insight-grid"><article class="panel"><div class="panel-head"><div><h2>Não essenciais</h2><p>Marcadas como opcionais nos lançamentos</p></div><span class="big-insight">${money(total(non))}</span></div>${non.map(x=>`<div class="insight-row"><span class="insight-dot"></span><div><b>${esc(x.description)}</b><small>${esc(x.category)}</small></div><strong>${money(x.amount)}</strong></div>`).join('')||'<div class="empty">Nenhum lançamento não essencial.</div>'}</article><article class="panel"><div class="panel-head"><div><h2>Composição do mês</h2><p>Essenciais e não essenciais</p></div></div><div class="composition"><div class="composition-number">${Math.round(total(non)/Math.max(total(rows),1)*100)}<small>%</small></div><p>das despesas estão marcadas como não essenciais</p><div class="composition-bar"><i style="width:${total(non)/Math.max(total(rows),1)*100}%"></i></div><div class="composition-legend"><span><i></i> Essenciais ${money(total(rows.filter(x=>x.essential)))}</span><span><i></i> Opcionais ${money(total(non))}</span></div></div></article></div>`}
 function membersPage(){return `<div class="page-heading"><div><div class="eyebrow">ESPAÇO COMPARTILHADO</div><h1>Pessoas</h1><p>Cuide de quem pode consultar e editar os dados da casa.</p></div><button class="primary-btn" data-action="invite">＋ Convidar pessoa</button></div><section class="panel access-banner"><div class="access-icon">♧</div><div><b>Seus dados, só com quem você escolheu.</b><p>O banco aplica políticas de acesso por espaço. Cada pessoa tem um nível de permissão definido.</p></div><span class="secure-pill">● Protegido por RLS</span></section><section class="panel members-panel"><div class="panel-head"><div><h2>Membros do espaço</h2><p>${state.demo?'2 pessoas':'Membros com acesso a este espaço'}</p></div></div><div class="member-row"><div class="avatar">L</div><div class="member-info"><b>${esc(state.user?.email||founder)}</b><small>Fundador do espaço</small></div><span class="member-role admin-role">Administrador</span><span class="member-tag">Você</span></div><div class="member-row"><div class="avatar member-second">A</div><div class="member-info"><b>Ana Zanini</b><small>ana.zanini@email.com</small></div><span class="member-role editor-role">Editor</span><button class="row-more" data-action="role-menu">···</button></div><div class="roles-info"><b>Níveis de acesso</b><div><span class="member-role admin-role">Administrador</span> gerencia espaço e membros</div><div><span class="member-role editor-role">Editor</span> consulta e altera lançamentos</div><div><span class="member-role viewer-role">Visualizador</span> consulta sem alterar</div></div></section><section class="panel admin-panel"><div class="admin-mark">⚙</div><div><b>Administração do espaço</b><p>Configurações, calendário de recebimento e moeda deste espaço.</p></div><button class="outline-btn" data-action="settings">Configurar espaço ↗</button></section>`}
 function render(){const pages={overview:dashboard,expenses:expensesPage,income:incomePage,insights:insightsPage,members:membersPage};document.querySelector('#app').innerHTML=`${nav()}<main class="main-area">${topbar()}<div class="page-content">${pages[state.page]()}<footer>Feito para trazer mais clareza ao dia a dia <span>✳</span> <small>${state.demo?'Modo demonstração':'Conectado com segurança'}</small></footer></div></main><nav class="mobile-nav">${[['overview','Início'],['expenses','Contas'],['income','Receitas'],['insights','Análise'],['members','Pessoas']].map(([p,l])=>`<button data-page="${p}" class="${state.page===p?'active':''}"><span>${icons[p]}</span>${l}</button>`).join('')}</nav><div class="toast"></div>`;bind()}
@@ -63,10 +68,11 @@ function incomeModal(income=null,desiredStatus=null){
   const amountText=value=>value==null?'':(Number(value)/100).toFixed(2).replace('.',',');
   const status=desiredStatus||income?.status||'expected';
   openModal(income?'Editar receita':'Adicionar receita',`<form id="income-form" class="form-grid">
-    <label class="full">Fonte de renda<input required maxlength="160" name="source" value="${esc(income?.source||'')}" placeholder="Ex.: Salário, freelance"></label>
+    <label class="full">Fonte de renda<input required maxlength="160" name="source" value="${esc(income?.source||'')}" placeholder="Ex.: Salário, freelance" ${income?.recurrenceParentId?'readonly':''}></label>
     <label>Valor previsto<input required name="expected_amount" inputmode="decimal" value="${amountText(income?.expected_amount)}" placeholder="0,00"></label>
     <label>Valor recebido<input name="received_amount" inputmode="decimal" value="${amountText(income?.received_amount)}" placeholder="0,00"></label>
     <label>Data prevista<input required type="date" name="expected_date" value="${income?.expected_date||state.month+'-20'}"></label>
+    ${incomeFrequencyFields(income)}
     ${incomePlanningFields(income,state.month+"-20")}
     <label class="check-label"><input type="checkbox" name="received" ${status==='received'?'checked':''}> Recebimento confirmado</label>
   </form><p class="modal-hint">O valor recebido é mantido ao mudar a situação. Ele entra no total quando o recebimento está confirmado.</p>`,
@@ -74,6 +80,7 @@ function incomeModal(income=null,desiredStatus=null){
   const form=document.querySelector('#income-form');
   if(desiredStatus==='received'&&!form.elements.received_date.value)form.elements.received_date.value=localDate();
   bindIncomePlanning(form);
+  bindIncomeFrequency(form,!income);
 }
 function parseIncomeAmount(value){
   let text=String(value??'').trim().replace(/\s/g,'');
@@ -90,49 +97,7 @@ function parseIncomeAmount(value){
   const amount=Number(whole.replace(/[.,]/g,'')+decimal.padEnd(2,'0'));
   return Number.isSafeInteger(amount)?amount:null;
 }
-async function saveIncome(income){
-  const form=document.querySelector('#income-form');
-  if(!form||!form.reportValidity())return;
-  const data=Object.fromEntries(new FormData(form)),expected=parseIncomeAmount(data.expected_amount);
-  const received=form.elements.received.checked,actual=parseIncomeAmount(data.received_amount);
-  if(data.allocation_type==='month'&&!/^\d{4}-(0[1-9]|1[0-2])$/.test(data.destination_month||'')){toast('Informe um mês de destino válido.');return}
-  if(expected===null||((data.received_amount||received)&&actual===null)){toast('Informe valores monetários válidos.');return}
-  if(received&&!data.received_date){toast('Informe a data efetiva do recebimento.');return}
-  const fields={source:data.source.trim(),expected_amount:expected,received_amount:actual??0,expected_date:data.expected_date,received_date:data.received_date||null,status:received?'received':'expected',allocation_type:data.allocation_type,destination_month:data.allocation_type==='month'?data.destination_month+'-01':null};
-  if(!fields.source){toast('Informe a fonte de renda.');return}
-  const button=document.querySelector('.modal [data-action="modal-save"]');
-  if(button.disabled)return;
-  button.disabled=true;
-  try{
-    if(income){
-      if(supabase&&!state.demo){
-        const result=await supabase.from('income').update(fields).eq('id',income.id).eq('space_id',state.spaceId).select('id').single();
-        if(result.error)throw result.error;
-      }
-      Object.assign(income,fields);
-    }else{
-      const row={id:crypto.randomUUID(),...fields,recurrence:'once'};
-      const result=await persist('income',row);
-      if(result.error)throw result.error;
-      state.income.unshift(row);
-    }
-    state.page='income';saveDemo();document.querySelector('.modal-backdrop')?.remove();render();toast('Receita salva');
-  }catch{toast('Não foi possível salvar a receita. Confira a conexão e o acesso.')}
-  finally{button.disabled=false}
-}
-async function setIncomeStatus(id,status){
-  if(state.role==='viewer'||!['expected','received'].includes(status))return;
-  const income=state.income.find(row=>row.id===id);
-  if(!income||income.status===status)return;
-  if(status==='received'&&(!Number(income.received_amount)||!income.received_date)){incomeModal(income,'received');return}
-  try{
-    if(supabase&&!state.demo){
-      const result=await supabase.from('income').update({status}).eq('id',id).eq('space_id',state.spaceId).select('id').single();
-      if(result.error)throw result.error;
-    }
-    income.status=status;saveDemo();render();toast(status==='received'?'Recebimento confirmado':'Receita marcada como prevista');
-  }catch{toast('Não foi possível alterar a situação da receita.')}
-}
+const {saveIncome,setIncomeStatus,incomeSeriesModal,loadIncomeOverrides}=createIncomeActions({getState:()=>state,supabase,persist,parseIncomeAmount,incomeModal,findIncomeRow,openModal,esc,saveDemo,render,toast});
 function settingsModal(){openModal('Configurar espaço',`<form id="settings-form" class="form-grid"><label>Previsão salarial mínima<input name="salary_min" inputmode="decimal" value="${(state.settings.salary_min/100).toFixed(2).replace('.',',')}" /></label><label>Frequência<select name="pay_frequency"><option value="monthly" ${state.settings.pay_frequency==='monthly'?'selected':''}>Mensal</option><option value="weekly" ${state.settings.pay_frequency==='weekly'?'selected':''}>Semanal</option></select></label><label>Dia do recebimento<input type="number" min="1" max="28" name="pay_day" value="${state.settings.pay_day}" /></label><label>Moeda<select name="currency"><option value="EUR" ${state.settings.currency==='EUR'?'selected':''}>EUR — Euro</option><option value="BRL" ${state.settings.currency==='BRL'?'selected':''}>BRL — Real</option><option value="USD" ${state.settings.currency==='USD'?'selected':''}>USD — Dólar</option></select></label></form><p class="modal-hint">A moeda atualiza todos os valores apresentados no espaço. As semanas usam o dia de recebimento como âncora.</p>`)}
 function inviteModal(){openModal('Convidar pessoa',`<form id="invite-form" class="form-grid"><label class="full">Email<input required type="email" name="email" placeholder="pessoa@email.com" /></label><label class="full">Nível de acesso<select name="role"><option value="editor">Editor — pode editar lançamentos</option><option value="viewer">Visualizador — apenas consulta</option></select></label></form><p class="modal-hint">O acesso fica pendente para esse email e é aceito ao entrar com email confirmado. Configure SMTP para enviar uma mensagem de convite.</p>`,'Adicionar pessoa')}
 function cents(v){return Math.round(Number(String(v||'0').replace(/\./g,'').replace(',','.'))*100)||0}
@@ -262,9 +227,11 @@ async function saveExpenseEdit(row,source){
   finally{button.disabled=false}
 }
 document.addEventListener('click',event=>{
+  const series=event.target.closest('[data-income-series]');
+  if(series&&!series.disabled){incomeSeriesModal(series.dataset.incomeSeries);return}
   const incomeEdit=event.target.closest('[data-income-edit]');
   if(incomeEdit&&!incomeEdit.disabled){
-    const income=state.income.find(row=>row.id===incomeEdit.dataset.incomeEdit);
+    const income=findIncomeRow(incomeEdit.dataset.incomeEdit);
     if(income)incomeModal(income);
     return;
   }
@@ -290,7 +257,7 @@ async function boot(){
     if(!supabase){render();return}
     if(!state.user){await authScreen();return}
     showStartup('Carregando seu espaço financeiro…');
-    try{await loadSpace();await loadOccurrenceStatuses()}catch{showStartup('Não foi possível carregar as despesas. Verifique a conexão e tente novamente.',true);return}
+    try{await loadSpace();await loadOccurrenceStatuses();await loadIncomeOverrides()}catch{showStartup('Não foi possível carregar as despesas. Verifique a conexão e tente novamente.',true);return}
     if(state.spaceId){render();return}
     state.workspace='Crie seu espaço';
     state.role='admin';

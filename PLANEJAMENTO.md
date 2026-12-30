@@ -14,3 +14,14 @@ Investimentos ficam fora da análise de gastos de consumo.
 
 A migração `20261230114832_income_planning_and_cash_dates.sql` adiciona as colunas
 necessárias ao banco. As políticas de acesso existentes continuam aplicadas.
+
+## Receitas recorrentes
+
+Uma fonte pode ser pontual, semanal, a cada quatro semanas, mensal ou anual.
+As previsões são projetadas a partir da primeira data. Os pagamentos individuais
+podem ter valores e datas próprios, com confirmação manual. A configuração da
+série permite alterar o valor padrão e informar uma última data.
+
+O destino mensal acompanha a diferença de meses definida na primeira previsão.
+A migração `20261230184923_income_recurrence.sql` adiciona as configurações e a
+tabela de ajustes individuais protegida pelas permissões do espaço.
