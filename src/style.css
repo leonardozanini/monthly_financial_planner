@@ -7,4 +7,13 @@
 
 .expense-view-switch{display:flex;align-items:center;gap:9px;margin:-8px 0 16px}.expense-view-switch>span{font-size:8px;letter-spacing:.8px;font-weight:700;color:#9aa197}.expense-view-tabs{display:flex;gap:3px;padding:3px;background:#eef1eb;border:1px solid #e8ebe4;border-radius:9px}.expense-view-tabs button{border:0;background:transparent;border-radius:6px;padding:7px 11px;color:#7e877a;font-size:9px;font-weight:600}.expense-view-tabs button.active{background:#fff;color:#4f7049;box-shadow:0 1px 4px #20302012}.expense-view-tabs button:focus-visible{outline:2px solid #829b78;outline-offset:2px}@media(max-width:600px){.expense-view-switch{align-items:flex-start;flex-direction:column;gap:6px}.expense-view-tabs{width:100%}.expense-view-tabs button{flex:1}}
 .recurrence-note{margin:-6px 0 13px;padding:10px 12px;border:1px solid #e8eee3;border-radius:8px;background:#f7faf5;color:#6c7966;font-size:9px;line-height:1.55}
+.expense-summary{grid-template-columns:repeat(5,minmax(0,1fr))}
+.expense-status-actions{display:flex;align-items:center;gap:3px;flex:none}
+.expense-status-button{width:24px;height:24px;border:1px solid #e1e6de;border-radius:7px;background:#fff;color:#758071;font-size:13px;font-weight:700;line-height:1;display:grid;place-items:center;padding:0;cursor:pointer}
+.expense-status-button:hover,.expense-status-button:focus-visible{border-color:#879e80;outline:2px solid #a9bca1;outline-offset:1px}
+.expense-status-button.paid.selected,.status.paid{background:#e8f0e5;color:#527347;border-color:#c6d9c0}
+.expense-status-button.awaiting.selected,.status.awaiting{background:#e5eff6;color:#376b8a;border-color:#bed7e6}
+.expense-status-button.pending.selected,.status.pending{background:#f5eee4;color:#946d3b;border-color:#e6d5bd}
+.expense-status-button:disabled{opacity:.55;cursor:default}
+@media(max-width:760px){.expense-summary{grid-template-columns:repeat(2,minmax(0,1fr))}.expense-summary>div:last-child{border-bottom:0}.bill-row{display:grid;grid-template-columns:30px minmax(0,1fr) auto;gap:4px 8px;align-items:center}.bill-row .date-tile{grid-column:1;grid-row:1/3}.bill-row .bill-icon{display:none}.bill-row .bill-info{grid-column:2;grid-row:1}.bill-row .bill-amount{grid-column:3;grid-row:1}.bill-row .status{grid-column:2;grid-row:2;justify-self:start;margin:0;display:inline-flex}.bill-row .expense-status-actions{grid-column:3;grid-row:2;justify-self:end}}
 

@@ -6,7 +6,7 @@ function dateKey(date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
-export function expandWeeklyExpenses(expenses, start, end) {
+export function expandWeeklyExpenses(expenses, start, end, statuses = {}) {
   const rows = [];
 
   for (const expense of expenses) {
@@ -32,7 +32,7 @@ export function expandWeeklyExpenses(expenses, start, end) {
             ...expense,
             id: `${expense.id}::${due_date}`,
             due_date,
-            status: 'pending',
+            status: statuses[`${expense.id}:${due_date}`] || 'pending',
             recurrenceOccurrence: true,
             recurrenceParentId: expense.id,
           });
