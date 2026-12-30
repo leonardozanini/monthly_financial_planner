@@ -1,4 +1,4 @@
-import { localDate, nextMonth, receiptDate, allocationMonth, dashboardIncome, cashExpenses, sortIncomeByDate } from './planning.js';
+import { localDate, nextMonth, receiptDate, allocationMonth, dashboardIncome, cashExpenses, sortIncomeByDate, isInvestment } from './planning.js';
 
 export function incomePlanningFields(income, defaultDate) {
   const type = income ? (income.allocation_type || 'unassigned') : 'month';
@@ -41,7 +41,9 @@ export function renderPlanningDashboard(ctx) {
   const calendar=calendarRows();
   const er=cash?cashExpenses(state.expenses,state.occurrenceStatuses,state.expenseRevisions,calendar,state.month):calendar;
   const received=total(ir.filter(r=>r.status==='received'),'received_amount');
-  const planned=total(ir,'expected_amount'), spent=total(er), essential=total(er.filter(r=>r.essential));
+  const planned=total(ir,'expected_amount'), spent=total(er), essential=total(er.filter(r=>r.essential&&!isInvestment(r)));
+  const investments=er.filter(isInvestment);
+  const nonEssential=total(er.filter(r=>!r.essential&&!isInvestment(r)));
   const reserves=state.income.filter(r=>r.allocation_type==='reserve' && r.status==='received' && receiptDate(r)?.startsWith(state.month));
   const estimated=(cash && (ir.some(r=>r.status==='received'&&!r.received_date)||er.some(r=>!r.paid_date)));
   const fallback=!cash && ir.some(r=>!r.allocation_type||r.allocation_type==='unassigned');
@@ -67,8 +69,11 @@ export function renderPlanningDashboard(ctx) {
       <div class="bars">${bins.map(b=>`<div class="bar-wrap"><b>${money(b.value)}</b><div class="bar" style="height:${Math.max(4,b.value/max*100)}%"></div><small>${b.start}–${Math.min(b.start+6,new Date(currentDate().getFullYear(),currentDate().getMonth()+1,0).getDate())}</small></div>`).join('')}</div>
     </article><article class="panel split-panel"><div class="panel-head"><div><h2>Para onde vai</h2><p>Distribuição por categoria</p></div></div>
       <div class="category-list">${cats.map(c=>`<div class="category-line"><span class="cat-dot" style="background:#708c69"></span><span>${esc(c.name)}</span><b>${money(c.value)}</b><div class="cat-track"><i style="width:${c.value/Math.max(spent,1)*100}%;background:#708c69"></i></div></div>`).join('')||'<div class="empty">Sem despesas neste período.</div>'}</div>
-      <div class="panel-bottom-note"><span>Essenciais</span><b>${money(essential)}</b><span>Não essenciais</span><b>${money(spent-essential)}</b></div>
+      <div class="panel-bottom-note"><span>Essenciais</span><b>${money(essential)}</b><span>Não essenciais</span><b>${money(nonEssential)}</b><span>Investimentos</span><b>${money(total(investments))}</b></div>
     </article></section>
+    ${investments.length?`<section class="panel planning-receipts"><div class="panel-head"><div><h2>Investimentos</h2><p>Valores destinados a investir neste período</p></div><b>${money(total(investments))}</b></div>
+      ${investments.map(r=>`<div class="planning-receipt"><div><b>${esc(r.description)}</b><small>${esc(cash?(r.paid_date||r.due_date):r.due_date)}</small></div><b>${money(r.amount)}</b></div>`).join('')}
+      <p class="modal-hint">O total já está incluído nas saídas do período.</p></section>`:''}
     <section class="panel planning-receipts"><div class="panel-head"><div><h2>Receitas deste período</h2><p>Um lançamento por pagamento</p></div><button class="subtle-btn" data-page="income">Receitas ↗</button></div>
       ${ir.map(r=>`<div class="planning-receipt"><div><b>${esc(r.source)}</b><small>Recebimento ${esc(receiptDate(r))} · Destino ${esc(allocationLabel(r))}</small></div><b>${money(r.status==='received'?r.received_amount:r.expected_amount)}</b><button class="expense-status-button" data-income-edit="${esc(r.id)}" aria-label="Editar receita" ${state.role==='viewer'?'disabled':''}>✎</button></div>`).join('')||'<div class="empty">Nenhuma receita neste período.</div>'}
       ${!cash&&reserves.length?`<p class="modal-hint">Recebido neste mês e destinado à reserva ${money(total(reserves,'received_amount'))}. Não entra no saldo planejado.</p>`:''}

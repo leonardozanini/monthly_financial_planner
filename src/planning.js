@@ -1,4 +1,8 @@
 import { resolveExpenseOccurrence } from './expense-recurrence.js';
+export const investmentCategory = 'Investimentos';
+export function isInvestment(row) {
+  return row.category === investmentCategory;
+}
 // Dates are calendar dates, kept as ISO strings to avoid timezone shifts.
 export function localDate(date = new Date()) {
   return date.getFullYear() + '-' + String(date.getMonth()+1).padStart(2,'0') + '-' + String(date.getDate()).padStart(2,'0');
