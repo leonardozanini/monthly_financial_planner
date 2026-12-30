@@ -1,3 +1,4 @@
+import {invitationUrl} from './invitation-links.js';
 const roles={admin:'Administrador',editor:'Editor',viewer:'Visualizador'};
 const roleOptions=selected=>Object.entries(roles).map(([v,label])=>`<option value="${v}" ${v===selected?'selected':''}>${label}</option>`).join('');
 
@@ -14,7 +15,13 @@ export function renderMembersPage(state,esc) {
   }).join('');
   const pending=invites.map(inv=>`<div class="member-row"><div class="avatar">✉</div><div class="member-info"><b>${esc(inv.email)}</b><small>Convite pendente</small></div>
     <span class="member-role viewer-role">${esc(roles[inv.role]||inv.role)}</span>
-    <button class="outline-btn danger-btn" data-member-action="cancel" data-member-id="${esc(inv.id)}">Cancelar convite</button></div>`).join('');
+    <details class="invite-menu"><summary aria-label="Opções do convite de ${esc(inv.email)}">⋯</summary>
+      <div class="invite-menu-items">
+        <button data-member-action="message" data-member-id="${esc(inv.id)}">Copiar mensagem</button>
+        <button data-member-action="copy" data-member-id="${esc(inv.id)}">Copiar link</button>
+        <button class="danger-btn" data-member-action="cancel" data-member-id="${esc(inv.id)}">Cancelar convite</button>
+      </div>
+    </details></div>`).join('');
   return `<div class="page-heading"><div><div class="eyebrow">ESPAÇO COMPARTILHADO</div><h1>Pessoas</h1><p>Gerencie quem pode consultar e editar os dados do espaço.</p></div>
     <div class="heading-right">${(state.spaces?.length||0)>1?'<button class="outline-btn" data-action="switch-space">Trocar espaço</button>':''}
     ${admin?'<button class="primary-btn" data-action="invite">＋ Convidar pessoa</button>':''}</div></div>
@@ -28,6 +35,14 @@ export function renderMembersPage(state,esc) {
 }
 
 export function createMembersActions({getState,supabase,openModal,esc,render,toast}) {
+  document.addEventListener('click',event=>{
+    document.querySelectorAll('.invite-menu[open]').forEach(menu=>{
+      if(!menu.contains(event.target)||event.target.closest('button'))menu.open=false;
+    });
+  });
+  document.addEventListener('keydown',event=>{
+    if(event.key==='Escape')document.querySelectorAll('.invite-menu[open]').forEach(menu=>menu.open=false);
+  });
   async function refreshMembers() {
     const state=getState(), space=state.spaceId;
     if(!space||!supabase){state.members=[];state.memberInvites=[];state.membersLoading=false;return}
@@ -36,7 +51,7 @@ export function createMembersActions({getState,supabase,openModal,esc,render,toa
     try {
       const [members,invites]=await Promise.all([
         supabase.rpc('list_space_members',{target_space:space}),
-        state.role==='admin'?supabase.from('space_invites').select('id,email,role').eq('space_id',space):Promise.resolve({data:[],error:null})
+        state.role==='admin'?supabase.from('space_invites').select('id,email,role,message_text').eq('space_id',space):Promise.resolve({data:[],error:null})
       ]);
       if(members.error||invites.error)throw members.error||invites.error;
       if(state.spaceId!==space)return;
@@ -48,18 +63,41 @@ export function createMembersActions({getState,supabase,openModal,esc,render,toa
     document.querySelector('.modal-backdrop')?.remove();
     await refreshMembers();toast(message);
   }
+  function showInviteLink(id) {
+    const url=invitationUrl(id,window.location.origin);
+    openModal('Compartilhar convite',`<p>Copie o link e envie à pessoa pelo seu aplicativo de mensagens ou email.</p>
+      <label class="full">Link do convite<input id="invite-link" readonly value="${esc(url)}"></label>
+      <p class="modal-hint">A pessoa deve entrar com o email convidado e confirmar sua identidade. O link sozinho não libera acesso.</p>`,'Copiar link',async()=>{
+      const input=document.querySelector('#invite-link');
+      try { await navigator.clipboard.writeText(url); toast('Link copiado'); document.querySelector('.modal-backdrop')?.remove(); }
+      catch { input.focus(); input.select(); toast('Selecione e copie o link manualmente.'); }
+    });
+  }
+  async function copyInviteMessage(message) {
+    if(!message){toast('Mensagem indisponível. Atualize os convites.');return}
+    document.querySelectorAll('.invite-menu[open]').forEach(menu=>menu.open=false);
+    try { await navigator.clipboard.writeText(message);toast('Mensagem copiada'); }
+    catch {
+      openModal('Mensagem do convite',`<p>Copie a mensagem e envie por onde preferir.</p>
+        <label class="full">Mensagem<textarea id="invite-message" rows="8">${esc(message)}</textarea></label>`,'Copiar mensagem',async()=>{
+        const input=document.querySelector('#invite-message');
+        try { await navigator.clipboard.writeText(input.value);toast('Mensagem copiada');document.querySelector('.modal-backdrop')?.remove(); }
+        catch { input.focus();input.select();toast('Selecione e copie a mensagem manualmente.'); }
+      });
+    }
+  }
   function inviteModal() {
     const state=getState();
     if(state.role!=='admin'||!supabase||state.demo){toast('Convites disponíveis para administradores do espaço conectado.');return}
     openModal('Convidar pessoa',`<form id="member-invite-form" class="form-grid">
       <label class="full">Email<input required type="email" name="email" placeholder="pessoa@email.com"></label>
       <label class="full">Nível de acesso<select name="role"><option value="editor">Editor</option><option value="viewer">Visualizador</option></select></label>
-      </form><p class="modal-hint">O acesso será aceito quando a pessoa entrar com esse email confirmado.</p>`,'Criar convite',async()=>{
+      </form><p class="modal-hint">Depois de criar, use o menu do convite para copiar a mensagem e enviá-la por onde preferir.</p>`,'Criar convite',async()=>{
       const form=document.querySelector('#member-invite-form');
       if(!form.reportValidity())return;
       const data=Object.fromEntries(new FormData(form)), email=data.email.trim().toLowerCase();
       if((state.members||[]).some(m=>m.email?.toLowerCase()===email)){toast('Essa pessoa já faz parte do espaço.');return}
-      const result=await supabase.from('space_invites').insert({space_id:state.spaceId,email,role:data.role});
+      const result=await supabase.from('space_invites').insert({space_id:state.spaceId,email,role:data.role}).select('id').single();
       if(result.error){toast(result.error.code==='23505'?'Já existe um convite para esse email.':'Não foi possível criar o convite.');return}
       await finish('Convite criado');
     });
@@ -84,6 +122,10 @@ export function createMembersActions({getState,supabase,openModal,esc,render,toa
         if(result.error){toast('Não foi possível remover o acesso.');return}
         await finish('Acesso removido');
       });
+    }else if(action==='message'&&invite){
+      copyInviteMessage(invite.message_text);
+    }else if(action==='copy'&&invite){
+      showInviteLink(invite.id);
     }else if(action==='cancel'&&invite){
       openModal('Cancelar convite',`<p>Cancelar o convite para <b>${esc(invite.email)}</b>?</p>`,'Cancelar convite',async()=>{
         const result=await supabase.from('space_invites').delete().eq('space_id',state.spaceId).eq('id',id).select('id').single();

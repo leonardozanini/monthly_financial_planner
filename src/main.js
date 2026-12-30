@@ -1,6 +1,8 @@
+import {renderAuthScreen} from './auth-screen.js';
 import './style.css';
 import { loadUserSpaces, preferredSpace, rememberSpace } from './spaces.js';
 import { renderMembersPage, createMembersActions } from './members.js';
+import {invitationId,invitationUrl,withoutInvitation} from './invitation-links.js';
 import { localDate, sortIncomeByDate, investmentCategory, isInvestment } from './planning.js';
 import { incomePlanningFields, bindIncomePlanning, allocationLabel, renderPlanningDashboard } from './planning-ui.js';
 import { expandIncomeForMonth } from './income-recurrence.js';
@@ -112,7 +114,7 @@ function parseIncomeAmount(value){
   return Number.isSafeInteger(amount)?amount:null;
 }
 const {saveIncome,setIncomeStatus,incomeSeriesModal,loadIncomeOverrides}=createIncomeActions({getState:()=>state,supabase,persist,parseIncomeAmount,incomeModal,findIncomeRow,openModal,esc,saveDemo,render,toast});
-function settingsModal(){openModal('Configurar espaço',`<form id="settings-form" class="form-grid"><label>Previsão salarial mínima<input name="salary_min" inputmode="decimal" value="${(state.settings.salary_min/100).toFixed(2).replace('.',',')}" /></label><label>Frequência<select name="pay_frequency"><option value="monthly" ${state.settings.pay_frequency==='monthly'?'selected':''}>Mensal</option><option value="weekly" ${state.settings.pay_frequency==='weekly'?'selected':''}>Semanal</option></select></label><label>Dia do recebimento<input type="number" min="1" max="28" name="pay_day" value="${state.settings.pay_day}" /></label><label>Moeda<select name="currency"><option value="EUR" ${state.settings.currency==='EUR'?'selected':''}>EUR — Euro</option><option value="BRL" ${state.settings.currency==='BRL'?'selected':''}>BRL — Real</option><option value="USD" ${state.settings.currency==='USD'?'selected':''}>USD — Dólar</option></select></label></form><p class="modal-hint">A moeda atualiza todos os valores apresentados no espaço. As semanas usam o dia de recebimento como âncora.</p>`)}
+function settingsModal(){openModal('Configurar espaço',`<form id="settings-form" class="form-grid"><label class="full">Nome do espaço<input required maxlength="80" name="space_name" value="${esc(state.workspace)}"></label><label>Previsão salarial mínima<input name="salary_min" inputmode="decimal" value="${(state.settings.salary_min/100).toFixed(2).replace('.',',')}" /></label><label>Frequência<select name="pay_frequency"><option value="monthly" ${state.settings.pay_frequency==='monthly'?'selected':''}>Mensal</option><option value="weekly" ${state.settings.pay_frequency==='weekly'?'selected':''}>Semanal</option></select></label><label>Dia do recebimento<input type="number" min="1" max="28" name="pay_day" value="${state.settings.pay_day}" /></label><label>Moeda<select name="currency"><option value="EUR" ${state.settings.currency==='EUR'?'selected':''}>EUR — Euro</option><option value="BRL" ${state.settings.currency==='BRL'?'selected':''}>BRL — Real</option><option value="USD" ${state.settings.currency==='USD'?'selected':''}>USD — Dólar</option></select></label></form><p class="modal-hint">A moeda atualiza todos os valores apresentados no espaço. As semanas usam o dia de recebimento como âncora.</p>`)}
 
 function cents(v){return Math.round(Number(String(v||'0').replace(/\./g,'').replace(',','.'))*100)||0}
 async function persist(table,row){if(!supabase||state.demo)return {error:null};return await supabase.from(table).insert({...row,space_id:state.spaceId})}
@@ -262,8 +264,26 @@ document.addEventListener('click',event=>{
   if(button&&!button.disabled)requestExpenseStatus(button.dataset.expenseId,button.dataset.expenseStatus);
 });
 function bind(){document.querySelectorAll('[data-action^="dashboard-"]').forEach(x=>x.onclick=()=>{state.dashboardView=x.dataset.action==='dashboard-cash'?'cash':'plan';render()});document.querySelectorAll('[data-page]').forEach(x=>x.onclick=()=>navigatePage(x.dataset.page));document.querySelectorAll('[data-action]').forEach(x=>x.onclick=async()=>{const a=x.dataset.action;if(a==='dashboard-plan'||a==='dashboard-cash'){state.dashboardView=a==='dashboard-cash'?'cash':'plan';render();return}if(a==='prev-month'||a==='next-month'){const d=currentDate();d.setMonth(d.getMonth()+(a==='next-month'?1:-1));state.month=monthKey(d);render()}if(a==='switch-space')spaceSwitchModal();if(a==='quick-add')expenseModal();if(a==='expense-view-financial'){state.expenseView='financial';render()}if(a==='expense-view-calendar'){state.expenseView='calendar';render()}if(a==='add-income')incomeModal();if(a==='settings')settingsModal();if(a==='invite')inviteModal();if(a==='close-modal')document.querySelector('.modal-backdrop')?.remove();if(a==='modal-save')saveModal();if(a==='toggle-paid'){const bill=state.expenses.find(y=>y.id===x.dataset.id);bill.status=bill.status==='paid'?'pending':'paid';saveDemo();render();toast(bill.status==='paid'?'Conta marcada como paga':'Conta marcada como pendente')}if(a==='notifications')toast(`${monthRows().filter(y=>y.reminder&&y.status==='pending').length} lembretes de contas próximos`);if(a==='profile')toast('Sessão do espaço financeiro');if(a==='role-menu')toast('Gestão de papéis disponível para admins')});document.querySelectorAll('.month-control button').forEach(x=>x.onclick=()=>{const d=currentDate();d.setMonth(d.getMonth()+(x.dataset.action==='next-month'?1:-1));state.month=monthKey(d);render()});document.querySelector('.currency-select')?.addEventListener('change',async e=>{const previous=state.settings.currency,next=e.target.value;if(supabase&&!state.demo&&state.spaceId){const result=await supabase.from('spaces').update({currency:next}).eq('id',state.spaceId);if(result.error){toast('Não foi possível alterar a moeda.');e.target.value=previous;return}}state.settings.currency=next;saveDemo();render();toast(`Moeda alterada para ${next}`)})}
-async function saveModal(){const modal=document.querySelector('.modal');const form=modal?.querySelector('form');if(!form)return;const data=Object.fromEntries(new FormData(form));if(form.id==='expense-form'){const row={id:crypto.randomUUID(),description:data.description.trim(),amount:cents(data.amount),category:data.category,due_date:data.due_date,status:data.paid?'paid':'pending',paid_date:data.paid?(data.paid_date||localDate()):null,essential:form.elements.essential.checked,recurrence:data.recurrence,reminder:form.elements.reminder.checked};if(!row.amount){toast('Informe um valor válido');return}const result=await persist('expenses',row);if(result.error){toast('Não foi possível salvar. Confira a migração e o acesso.');return}state.expenses.unshift(row);state.page='expenses'}else if(form.id==='income-form'){await saveIncome(null);return}else if(form.id==='settings-form'){state.settings={...state.settings,salary_min:cents(data.salary_min),pay_frequency:data.pay_frequency,pay_day:Number(data.pay_day),currency:data.currency};if(supabase&&!state.demo&&state.spaceId){const space=await supabase.from('spaces').update({currency:data.currency}).eq('id',state.spaceId);const pref=await supabase.from('space_settings').upsert({space_id:state.spaceId,salary_min:state.settings.salary_min,pay_frequency:state.settings.pay_frequency,pay_day:state.settings.pay_day});if(space.error||pref.error){toast('Preferências não foram salvas. Confirme se você é admin.');return}}toast('Preferências atualizadas')}else if(form.id==='invite-form'){if(state.demo){toast('No modo demonstração, convites não são enviados');return}const result=await supabase.from('space_invites').upsert({space_id:state.spaceId,email:data.email.toLowerCase(),role:data.role},{onConflict:'space_id,email'});if(result.error){toast('Convite não foi salvo. Confira se você é admin.');return}toast('Acesso preparado. A pessoa poderá entrar com esse email após confirmação.');document.querySelector('.modal-backdrop')?.remove();render();return}saveDemo();document.querySelector('.modal-backdrop')?.remove();render();if(form.id!=='settings-form')toast('Lançamento salvo')}
-async function authScreen(){document.querySelector('#app').innerHTML=`<main class="auth-screen"><div class="auth-card"><div class="brand"><div class="brand-mark">m<span>.</span></div><div><b>meu espaço</b><small>finanças da casa</small></div></div><div class="eyebrow">ACESSO SEGURO</div><h1>Mais clareza<br>para o seu dinheiro.</h1><p>Entre para acompanhar as finanças compartilhadas do seu espaço.</p><form id="auth-form"><label>Email<input required type="email" name="email" autocomplete="email" placeholder="voce@email.com"></label><label>Senha<input required type="password" name="password" autocomplete="current-password" minlength="6" placeholder="Mínimo de 6 caracteres"></label><button class="primary-btn" type="submit">Entrar no meu espaço ↗</button><button class="auth-signup" type="button" id="signup">Ainda não tem conta? <b>Criar conta</b></button></form><small class="auth-privacy">Seus dados financeiros ficam protegidos por políticas de acesso do espaço.</small></div><div class="auth-art"><span class="auth-sun">✳</span><div class="auth-art-copy"><b>Um plano mais leve<br>começa com clareza.</b><span>Receitas, contas e metas num só lugar.</span></div><div class="fake-card"><small>SALDO DO MÊS</small><b>R$ 4.280,50</b><span>↗ panorama financeiro</span></div></div></main>`;const f=document.querySelector('#auth-form');f.onsubmit=async e=>{e.preventDefault();const d=Object.fromEntries(new FormData(f));const r=await supabase.auth.signInWithPassword({email:d.email,password:d.password});if(r.error){toast(r.error.message);return}state.user=r.data.user;await boot()};document.querySelector('#signup').onclick=async()=>{const d=Object.fromEntries(new FormData(f));if(!d.email||!d.password){toast('Preencha email e senha para criar a conta');return}const r=await supabase.auth.signUp({email:d.email,password:d.password,options:{emailRedirectTo:window.location.origin}});if(r.error)toast(r.error.message);else toast('Confira seu email para confirmar o cadastro')};}
+async function saveModal(){const modal=document.querySelector('.modal');const form=modal?.querySelector('form');if(!form)return;const data=Object.fromEntries(new FormData(form));if(form.id==='expense-form'){const row={id:crypto.randomUUID(),description:data.description.trim(),amount:cents(data.amount),category:data.category,due_date:data.due_date,status:data.paid?'paid':'pending',paid_date:data.paid?(data.paid_date||localDate()):null,essential:form.elements.essential.checked,recurrence:data.recurrence,reminder:form.elements.reminder.checked};if(!row.amount){toast('Informe um valor válido');return}const result=await persist('expenses',row);if(result.error){toast('Não foi possível salvar. Confira a migração e o acesso.');return}state.expenses.unshift(row);state.page='expenses'}else if(form.id==='income-form'){await saveIncome(null);return}else if(form.id==='settings-form'){
+  const name=String(data.space_name||'').trim();
+  if(!name||name.length>80){toast('Informe um nome de até 80 caracteres.');return}
+  if(supabase&&!state.demo&&state.spaceId){
+    if(state.role!=='admin'){toast('Somente administradores podem configurar o espaço.');return}
+    const space=await supabase.from('spaces').update({name,currency:data.currency}).eq('id',state.spaceId).select('id,name').single();
+    if(space.error){toast('Não foi possível salvar o nome e a moeda.');return}
+    state.workspace=space.data.name;
+    const membership=state.spaces?.find(m=>m.space_id===state.spaceId);
+    if(membership?.spaces)membership.spaces.name=space.data.name;
+    const pref=await supabase.from('space_settings').upsert({space_id:state.spaceId,salary_min:cents(data.salary_min),pay_frequency:data.pay_frequency,pay_day:Number(data.pay_day)});
+    if(pref.error){toast('Nome e moeda salvos. As demais preferências não foram salvas.');return}
+  }
+  state.workspace=name;
+  state.settings={...state.settings,salary_min:cents(data.salary_min),pay_frequency:data.pay_frequency,pay_day:Number(data.pay_day),currency:data.currency};
+  toast('Preferências atualizadas')
+}else if(form.id==='invite-form'){if(state.demo){toast('No modo demonstração, convites não são enviados');return}const result=await supabase.from('space_invites').upsert({space_id:state.spaceId,email:data.email.toLowerCase(),role:data.role},{onConflict:'space_id,email'});if(result.error){toast('Convite não foi salvo. Confira se você é admin.');return}toast('Acesso preparado. A pessoa poderá entrar com esse email após confirmação.');document.querySelector('.modal-backdrop')?.remove();render();return}saveDemo();document.querySelector('.modal-backdrop')?.remove();render();if(form.id!=='settings-form')toast('Lançamento salvo')}
+async function authScreen(){
+  renderAuthScreen({supabase,onSignedIn:async user=>{state.user=user;await boot()}});
+}
 async function loadSpace(){
   if(!supabase||!state.user)return;
   const memberships=await loadUserSpaces(supabase,state.user);
@@ -286,13 +306,42 @@ async function loadSpace(){
 }
 async function createSpace(){const form=document.querySelector('#create-space');if(!form?.reportValidity())return;const data=Object.fromEntries(new FormData(form));const {data:space,error}=await supabase.from('spaces').insert({name:data.name,currency:data.currency,locale:data.locale,created_by:state.user.id}).select().single();if(error){toast(error.message);return}const membership=await supabase.from('space_members').insert({space_id:space.id,user_id:state.user.id,role:'admin'});if(membership.error){toast(membership.error.message);return}const pref=await supabase.from('space_settings').insert({space_id:space.id});if(pref.error){toast(pref.error.message);return}state.spaceId=space.id;state.role='admin';state.spaces=[...(state.spaces||[]),{space_id:space.id,role:'admin',spaces:{name:space.name,currency:data.currency,locale:data.locale}}];rememberSpace(state.user.id,space.id);state.workspace=space.name;state.demo=false;state.settings.currency=data.currency;state.settings.locale=data.locale;document.querySelector('.modal-backdrop')?.remove();render()}
 function showStartup(message,canRetry=false){const app=document.querySelector('#app');if(!app)return;app.innerHTML=`<main style="min-height:100vh;display:grid;place-items:center;padding:24px;background:#f6f7f4;color:#26352a;font-family:Manrope,Arial,sans-serif"><section style="text-align:center;max-width:360px"><div class="brand-mark" style="margin:0 auto 20px">m<span>.</span></div><h1 style="font-size:22px;margin:0 0 10px">Meu Espaço</h1><p style="color:#718072;line-height:1.6">${esc(message)}</p>${canRetry?'<button id="startup-retry" class="primary-btn" style="margin-top:12px">Tentar novamente</button>':''}</section></main>`;if(canRetry)document.querySelector('#startup-retry').onclick=()=>boot()}
+function showInviteAccountHelp(){
+  showStartup('Não foi possível aceitar o convite com esta conta. Entre com o email convidado e confirmado. O convite pode ter sido cancelado.');
+  const section=document.querySelector('#app section');
+  section.insertAdjacentHTML('beforeend','<button id="invite-switch" class="primary-btn">Entrar com outra conta</button> <button id="invite-skip" class="outline-btn">Ir ao aplicativo</button>');
+  document.querySelector('#invite-switch').onclick=async()=>{const {error}=await supabase.auth.signOut();if(!error)location.reload()};
+  document.querySelector('#invite-skip').onclick=()=>location.replace(withoutInvitation(location.href));
+}
+async function findInvitedSpace(id,user){
+  if(!user?.email||!user.email_confirmed_at)return null;
+  const {data,error}=await supabase.from('space_invites').select('space_id,email').eq('id',id).eq('email',user.email.trim().toLowerCase()).maybeSingle();
+  if(error)throw error;
+  return data?.space_id||null;
+}
 async function boot(){
   if(bootPromise)return bootPromise;
   bootPromise=(async()=>{
     if(!supabase){render();return}
-    if(!state.user){await authScreen();return}
+    const inviteId=invitationId(location.search);
+    if(!state.user){
+      await authScreen();
+      if(!document.querySelector('.toast'))document.querySelector('#app')?.insertAdjacentHTML('beforeend','<div class="toast"></div>');
+      return;
+    }
+    let invitedSpace=null;
+    if(inviteId){
+      try { invitedSpace=await findInvitedSpace(inviteId,state.user); }
+      catch { showStartup('Não foi possível consultar o convite. Verifique a conexão e tente novamente.',true);return; }
+      if(!invitedSpace){showInviteAccountHelp();return}
+      rememberSpace(state.user.id,invitedSpace);
+    }
     showStartup('Carregando seu espaço financeiro…');
     try{await loadSpace();await loadOccurrenceStatuses();await loadIncomeOverrides()}catch{showStartup('Não foi possível carregar as despesas. Verifique a conexão e tente novamente.',true);return}
+    if(inviteId){
+      if(!state.spaces?.some(s=>s.space_id===invitedSpace)){showInviteAccountHelp();return}
+      history.replaceState(null,'',withoutInvitation(location.href));
+    }
     if(state.spaceId){render();return}
     state.workspace='Crie seu espaço';
     state.role='admin';

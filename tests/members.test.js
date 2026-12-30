@@ -20,3 +20,10 @@ test('viewer cannot manage members or invitations',()=>{
   assert.ok(!html.includes('data-member-action="remove"'));
   assert.ok(!html.includes('data-action="invite"'));
 });
+test('admin can copy a pending invitation',()=>{
+  const html=renderMembersPage({role:'admin',user:{id:'owner'},members,memberInvites:[{id:'invite',email:'guest@example.test',role:'viewer'}]},esc);
+  assert.ok(html.includes('data-member-action="copy"'));
+  assert.ok(html.includes('data-member-id="invite"'));
+  assert.ok(html.includes('data-member-action="message"'));
+  assert.ok(html.includes('class="invite-menu"'));
+});
