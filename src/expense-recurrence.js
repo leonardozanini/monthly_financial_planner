@@ -88,3 +88,9 @@ export function expandExpenses(expenses, start, end, occurrences = {}, revisions
   }
   return rows;
 }
+export const expenseStatusLabels = Object.freeze({
+  pending: 'Pendente',
+  awaiting: 'Aguardando débito',
+  paid: 'Pago'
+});
+
