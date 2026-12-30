@@ -36,4 +36,9 @@
 .planning-receipt>b{white-space:nowrap;font-size:13px}
 .planning-receipt button{width:32px;height:32px}
 [data-frequency-end][hidden]{display:none}
+.member-actions{display:flex;gap:6px;flex-wrap:wrap}
+.space-select{width:100%;text-align:left;cursor:pointer}
+.danger-btn{color:#a34843;border-color:#ecd2cf}
+.member-info{min-width:0;overflow-wrap:anywhere}
+@media(max-width:760px){.member-row{flex-wrap:wrap}.member-actions{width:100%;padding-left:42px}.member-row .outline-btn{height:34px}}
 .panel-bottom-note{flex-wrap:wrap}
