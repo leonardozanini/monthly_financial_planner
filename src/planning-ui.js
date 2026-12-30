@@ -1,9 +1,23 @@
 import { localDate, nextMonth, receiptDate, allocationMonth, dashboardIncome, cashExpenses, sortIncomeByDate, isInvestment } from './planning.js';
 
+const categoryColors = {
+  'Moradia':'#b96c45', 'Mercado':'#39805b', 'Alimentação':'#bc8235',
+  'Contas básicas':'#447fa5', 'Financiamentos':'#765bb0', 'Transporte':'#397f91',
+  'Saúde':'#b65b80', 'Assinaturas':'#887343', 'Investimentos':'#287d79',
+  'Lojas':'#a75b5b', 'Outros':'#687582'
+};
+export function categoryColor(name) {
+  if(Object.prototype.hasOwnProperty.call(categoryColors,name))return categoryColors[name];
+  const palette=['#447fa5','#39805b','#765bb0','#b96c45','#b65b80','#397f91'];
+  const hash=Array.from(String(name)).reduce((n,c)=>(n*31+c.codePointAt(0))>>>0,0);
+  return palette[hash%palette.length];
+}
+
 export function incomePlanningFields(income, defaultDate) {
   const type = income ? (income.allocation_type || 'unassigned') : 'month';
   const month = income?.destination_month?.slice(0,7) || nextMonth(income?.expected_date?.slice(0,7) || defaultDate.slice(0,7));
   return `<label>Data efetiva do recebimento<input type="date" name="received_date" value="${income?.received_date || ''}"></label>
+    <label class="check-label"><input type="checkbox" name="same_as_expected"> Recebido na data prevista</label>
     <label>Destino do dinheiro<select name="allocation_type">
       <option value="month" ${type==='month'?'selected':''}>Mês de planejamento</option>
       <option value="reserve" ${type==='reserve'?'selected':''}>Reserva</option>
@@ -14,13 +28,29 @@ export function incomePlanningFields(income, defaultDate) {
 
 export function bindIncomePlanning(form) {
   const type=form.elements.allocation_type, month=form.elements.destination_month, date=form.elements.received_date, received=form.elements.received;
+  const expected=form.elements.expected_date, same=form.elements.same_as_expected;
   const sync=()=>{
     month.disabled=type.value!=='month';
     month.required=type.value==='month';
     date.required=received.checked;
+    date.readOnly=same.checked;
   };
+  same.checked=Boolean(received.checked && date.value && date.value===expected.value);
+  same.addEventListener('change',()=>{
+    if(same.checked){
+      if(!expected.value){same.checked=false;expected.reportValidity();return}
+      received.checked=true;
+      date.value=expected.value;
+    }
+    sync();
+  });
+  const followExpected=()=>{if(same.checked)date.value=expected.value};
+  expected.addEventListener('input',followExpected);
+  expected.addEventListener('change',followExpected);
+  date.addEventListener('input',()=>{if(date.value!==expected.value){same.checked=false;sync()}});
   type.addEventListener('change',sync);
   received.addEventListener('change',()=>{
+    if(!received.checked)same.checked=false;
     if(received.checked && !date.value) date.value=localDate();
     sync();
   });
@@ -68,7 +98,7 @@ export function renderPlanningDashboard(ctx) {
     <section class="content-grid"><article class="panel trend-panel"><div class="panel-head"><div><h2>Distribuição das despesas</h2><p>Por faixa de dias do mês</p></div><button class="subtle-btn" data-page="expenses">Ver contas ↗</button></div>
       <div class="bars">${bins.map(b=>`<div class="bar-wrap"><b>${money(b.value)}</b><div class="bar" style="height:${Math.max(4,b.value/max*100)}%"></div><small>${b.start}–${Math.min(b.start+6,new Date(currentDate().getFullYear(),currentDate().getMonth()+1,0).getDate())}</small></div>`).join('')}</div>
     </article><article class="panel split-panel"><div class="panel-head"><div><h2>Para onde vai</h2><p>Distribuição por categoria</p></div></div>
-      <div class="category-list">${cats.map(c=>`<div class="category-line"><span class="cat-dot" style="background:#708c69"></span><span>${esc(c.name)}</span><b>${money(c.value)}</b><div class="cat-track"><i style="width:${c.value/Math.max(spent,1)*100}%;background:#708c69"></i></div></div>`).join('')||'<div class="empty">Sem despesas neste período.</div>'}</div>
+      <div class="category-list">${cats.map(c=>`<div class="category-line"><span class="cat-dot" style="background:${categoryColor(c.name)}"></span><span>${esc(c.name)}</span><b>${money(c.value)}</b><div class="cat-track"><i style="width:${c.value/Math.max(spent,1)*100}%;background:${categoryColor(c.name)}"></i></div></div>`).join('')||'<div class="empty">Sem despesas neste período.</div>'}</div>
       <div class="panel-bottom-note"><span>Essenciais</span><b>${money(essential)}</b><span>Não essenciais</span><b>${money(nonEssential)}</b><span>Investimentos</span><b>${money(total(investments))}</b></div>
     </article></section>
     ${investments.length?`<section class="panel planning-receipts"><div class="panel-head"><div><h2>Investimentos</h2><p>Valores destinados a investir neste período</p></div><b>${money(total(investments))}</b></div>
