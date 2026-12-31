@@ -93,3 +93,5 @@
   .distribution-columns{gap:4px;margin-top:12px}
   .distribution-columns .weekly-plot{height:130px}
 }
+.auth-card [hidden]{display:none!important}
+#recovery-rules{margin:0;padding-left:18px;font-size:12px;color:#687566}

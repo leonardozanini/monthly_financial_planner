@@ -1,5 +1,6 @@
 import {invitationId,invitationUrl} from './invitation-links.js';
 import {passwordRequirements} from './password-policy.js';
+import {requestPasswordRecovery} from './password-recovery.js';
 
 export function renderAuthScreen({supabase,onSignedIn,onPrivacy}) {
   const invite=invitationId(location.search);
@@ -12,7 +13,8 @@ export function renderAuthScreen({supabase,onSignedIn,onPrivacy}) {
       <label>Senha<input required type="password" name="password" minlength="6" placeholder="Mínimo de 6 caracteres"></label>
       <ul id="password-requirements" hidden aria-label="Requisitos da senha"></ul>
       <p id="auth-feedback" role="status"></p><button class="primary-btn" type="submit" id="auth-submit"></button>
-      <button class="auth-signup" type="button" id="auth-toggle"></button></form>
+      <button class="auth-signup" type="button" id="auth-toggle"></button>
+      <button class="auth-signup" type="button" id="auth-forgot">Esqueci minha senha</button></form>
     <small class="auth-privacy">Seus dados financeiros ficam protegidos por políticas de acesso do espaço.</small>
     <button class="auth-signup" type="button" id="auth-privacy">Privacidade e dados</button></div>
     <div class="auth-art"><span class="auth-sun">✳</span><div class="auth-art-copy"><b>Um plano mais leve<br>começa com clareza.</b><span>Receitas, contas e metas num só lugar.</span></div></div>
@@ -20,6 +22,7 @@ export function renderAuthScreen({supabase,onSignedIn,onPrivacy}) {
   const form=document.querySelector('#auth-form'), feedback=document.querySelector('#auth-feedback');
   const submit=document.querySelector('#auth-submit'), toggle=document.querySelector('#auth-toggle');
   const requirements=document.querySelector('#password-requirements');
+  const forgot=document.querySelector('#auth-forgot');
   function showRequirements(){
     requirements.hidden=mode!=='signup';
     if(requirements.hidden)return;
@@ -33,18 +36,24 @@ export function renderAuthScreen({supabase,onSignedIn,onPrivacy}) {
   document.querySelector('#auth-privacy').onclick=()=>onPrivacy?.();
   function update(){
     const signup=mode==='signup';
+    const recovery=mode==='recovery';
+    form.elements.password.required=!recovery;
+    form.elements.password.disabled=recovery;
+    form.elements.password.parentElement.hidden=recovery;
+    forgot.hidden=signup||recovery;
     document.querySelector('#auth-eyebrow').textContent=invite?'CONVITE':'ACESSO SEGURO';
-    document.querySelector('#auth-title').textContent=signup?'Crie sua conta':'Entre no seu espaço';
+    document.querySelector('#auth-title').textContent=recovery?'Recuperar senha':signup?'Crie sua conta':'Entre no seu espaço';
     document.querySelector('#auth-description').textContent=invite
       ?'Use o email para o qual o convite foi criado.'
-      :signup?'Cadastre seu email e uma senha para continuar.':'Entre para acompanhar as finanças compartilhadas do seu espaço.';
+      :recovery?'Informe seu email para receber um link de recuperação.':signup?'Cadastre seu email e uma senha para continuar.':'Entre para acompanhar as finanças compartilhadas do seu espaço.';
     form.elements.password.autocomplete=signup?'new-password':'current-password';
-    submit.textContent=signup?'Criar conta':'Entrar no meu espaço ↗';
-    toggle.textContent=signup?'Já tenho conta. Entrar':'Ainda não tenho conta. Criar conta';
+    submit.textContent=recovery?'Solicitar link':signup?'Criar conta':'Entrar no meu espaço ↗';
+    toggle.textContent=signup||recovery?'Voltar para entrar':'Ainda não tenho conta. Criar conta';
     feedback.textContent='';
     showRequirements();
   }
-  toggle.onclick=()=>{mode=mode==='signup'?'login':'signup';form.elements.password.value='';update()};
+  toggle.onclick=()=>{mode=mode==='login'?'signup':'login';form.elements.password.value='';update()};
+  forgot.onclick=()=>{mode='recovery';form.elements.password.value='';update()};
   form.onsubmit=async event=>{
     event.preventDefault();
     const email=form.elements.email.value.trim(),password=form.elements.password.value;
@@ -54,7 +63,13 @@ export function renderAuthScreen({supabase,onSignedIn,onPrivacy}) {
     }
     submit.disabled=true;feedback.textContent='';
     try {
-      if(mode==='signup'){
+      if(mode==='recovery'){
+        const {error}=await requestPasswordRecovery(supabase,email,location.origin);
+        feedback.textContent=error?.status===429
+          ?'Muitas tentativas. Aguarde antes de tentar novamente.'
+          :error?'Não foi possível solicitar o link agora. Tente novamente mais tarde.'
+          :'Se houver uma conta com esse email, você receberá um link de recuperação.';
+      }else if(mode==='signup'){
         const {data,error}=await supabase.auth.signUp({email,password,options:{
           emailRedirectTo:invite?invitationUrl(invite,location.origin):location.origin
         }});

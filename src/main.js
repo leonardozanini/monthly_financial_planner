@@ -12,6 +12,7 @@ import { incomeFrequencyFields, bindIncomeFrequency, frequencyLabel } from './in
 import { createIncomeActions } from './income-actions.js';
 import { supabase } from './supabase.js';
 import { checkSpaceAccess, authTransition } from './session-guard.js';
+import { recoveryMarker, renderPasswordRecovery } from './password-recovery.js';
 import { expandExpenses, resolveExpenseOccurrence, expenseStatusLabels } from './expense-recurrence.js';
 
 const today = new Date();
@@ -23,6 +24,28 @@ const sample = {expenses:[],income:[],settings:{salary_min:0,pay_frequency:'mont
 const demoStorageKey='meu-espaco-financeiro-demo-v2';
 let state={...sample, expenses:[],income:[],incomeOverrides:{},occurrenceStatuses:{},expenseRevisions:{},settings:{...sample.settings}, page:'overview', month:monthKey(today), expenseView:'financial', user:null, workspace:'Meu espaço', role:'admin', demo:!supabase};
 let bootPromise=null;
+let recoveryUserId=recoveryMarker();
+let recoveryLinkPending=new URLSearchParams(location.search).get('recovery')==='1';
+function removeRecoveryUrl(){
+  const url=new URL(location.href);
+  if(url.searchParams.has('recovery')){
+    url.searchParams.delete('recovery');url.hash='';
+    history.replaceState(null,'',url.href);
+  }
+}
+function showRecovery(){
+  if(!state.user?.id||recoveryUserId!==state.user.id)return false;
+  document.querySelectorAll('.modal-backdrop').forEach(el=>el.remove());
+  renderPasswordRecovery({client:supabase,onComplete:async()=>{
+    recoveryUserId=null;recoveryMarker(null);recoveryLinkPending=false;removeRecoveryUrl();
+    await boot();
+  },onCancel:async()=>{
+    const {error}=await supabase.auth.signOut({scope:'local'});
+    if(error){const feedback=document.querySelector('#recovery-feedback');if(feedback)feedback.textContent='Não foi possível sair. Tente novamente.';return}
+    recoveryUserId=null;recoveryMarker(null);removeRecoveryUrl();location.replace(location.origin);
+  }});
+  return true;
+}
 if(!supabase){try{const saved=JSON.parse(localStorage.getItem(demoStorageKey)||'null');if(saved){state={...state,...saved,settings:{...state.settings,...saved.settings},demo:true}}}catch{}}
 function saveDemo(){if(supabase)return;try{localStorage.setItem(demoStorageKey,JSON.stringify({expenses:state.expenses,income:state.income,occurrenceStatuses:state.occurrenceStatuses,expenseRevisions:state.expenseRevisions,settings:state.settings}))}catch{}}
 let toastTimer;
@@ -356,6 +379,20 @@ async function boot(){
   if(bootPromise)return bootPromise;
   bootPromise=(async()=>{
     if(!supabase){render();return}
+    if(recoveryLinkPending&&!recoveryUserId){
+      showStartup('Verificando o link de recuperação…');
+      try{await supabase.auth.getSession()}catch{}
+      await new Promise(resolve=>setTimeout(resolve,0));
+      recoveryLinkPending=false;
+      if(!recoveryUserId){
+        removeRecoveryUrl();
+        await authScreen();
+        const feedback=document.querySelector('#auth-feedback');
+        if(feedback)feedback.textContent='Link inválido ou expirado. Solicite um novo link de recuperação.';
+        return;
+      }
+    }
+    if(showRecovery())return;
     const inviteId=invitationId(location.search);
     if(!state.user){
       await authScreen();
@@ -370,7 +407,8 @@ async function boot(){
       rememberSpace(state.user.id,invitedSpace);
     }
     showStartup('Carregando seu espaço financeiro…');
-    try{await loadSpace();await loadOccurrenceStatuses();await loadIncomeOverrides()}catch{showStartup('Não foi possível carregar as despesas. Verifique a conexão e tente novamente.',true);return}
+    try{await loadSpace();await loadOccurrenceStatuses();await loadIncomeOverrides()}catch{if(showRecovery())return;showStartup('Não foi possível carregar as despesas. Verifique a conexão e tente novamente.',true);return}
+    if(showRecovery())return;
     if(inviteId){
       if(!state.spaces?.some(s=>s.space_id===invitedSpace)){showInviteAccountHelp();return}
       history.replaceState(null,'',withoutInvitation(location.href));
@@ -386,6 +424,7 @@ async function boot(){
 }
 let accessCheckPending=false,accessSuspended=false;
 function clearSessionView(){
+  recoveryUserId=null;recoveryMarker(null);
   state.user=null;state.spaceId=null;state.spaces=[];state.expenses=[];state.income=[];
   state.incomeOverrides={};state.occurrenceStatuses={};state.expenseRevisions={};
   document.querySelectorAll('.modal-backdrop').forEach(el=>el.remove());
@@ -421,6 +460,11 @@ async function recheckSpaceAccess(){
 }
 if(supabase){
   supabase.auth.onAuthStateChange((event,session)=>{
+    if(event==='PASSWORD_RECOVERY'&&session?.user?.id){
+      recoveryUserId=session.user.id;recoveryMarker(recoveryUserId);
+      recoveryLinkPending=false;state.user=session.user;removeRecoveryUrl();
+      setTimeout(()=>showRecovery(),0);return;
+    }
     const action=authTransition(event,session,state.user?.id);
     if(action==='clear'){clearSessionView();return}
     if(action==='boot'){state.user=session.user;setTimeout(()=>boot(),0)}
@@ -430,3 +474,7 @@ if(supabase){
   setInterval(()=>{if(document.visibilityState==='visible')void recheckSpaceAccess()},60000);
 }
 boot();
+
+
+
+
