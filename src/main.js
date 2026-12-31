@@ -11,6 +11,7 @@ import { expandIncomeForMonth } from './income-recurrence.js';
 import { incomeFrequencyFields, bindIncomeFrequency, frequencyLabel } from './income-ui.js';
 import { createIncomeActions } from './income-actions.js';
 import { supabase } from './supabase.js';
+import { checkSpaceAccess, authTransition } from './session-guard.js';
 import { expandExpenses, resolveExpenseOccurrence, expenseStatusLabels } from './expense-recurrence.js';
 
 const today = new Date();
@@ -42,7 +43,7 @@ function weekNo(d){const date=new Date(d+'T12:00:00');return weekWindows().find(
 function toast(s){const el=document.querySelector('.toast');if(!el)return;el.textContent=s;el.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),2500)}
 function total(rows,key='amount'){return rows.reduce((a,x)=>a+(Number(x[key])||0),0)}
 function nav(){return `<aside class="sidebar"><div class="brand"><div class="brand-mark">m<span>.</span></div><div><b>meu espaço</b><small>finanças da casa</small></div></div><button type="button" class="space-select" data-action="switch-space"><div class="space-avatar">${esc(state.workspace.slice(0,2).toUpperCase())}</div><div><b>${esc(state.workspace)}</b><small>Espaço compartilhado</small></div><span class="chev">⌄</span></button><div class="nav-label">MENU</div><nav>${[['overview','Visão geral'],['expenses','Contas e despesas'],['income','Receitas'],['insights','Análise de gastos'],['members','Pessoas']].map(([p,l])=>`<button class="nav-item ${state.page===p?'active':''}" data-page="${p}"><span class="nav-icon">${icons[p]}</span>${l}${p==='expenses'?`<span class="nav-count">${monthRows().filter(x=>x.status==='pending'&&!x.recurrenceOccurrence).length}</span>`:''}</button>`).join('')}</nav><div class="sidebar-bottom"><div class="tip-card"><div class="tip-icon">✳</div><b>Pequenos passos,<br>mais clareza.</b><p>Seu panorama financeiro está tomando forma.</p></div><button class="profile" data-action="profile"><div class="avatar">${state.user?.email?.slice(0,1).toUpperCase()||'L'}</div><div><b>${esc(state.user?.email?.split('@')[0]||'Leonardo')}</b><small>${state.role==='admin'?'Administrador':state.role==='viewer'?'Visualizador':'Editor'}</small></div><span>···</span></button></div></aside>`}
-function topbar(){return `<header class="topbar"><div class="mobile-brand"><div class="brand-mark">m<span>.</span></div><b>meu espaço</b></div><div class="top-actions"><button class="icon-btn" aria-label="Notificações" data-action="notifications">♧<i></i></button><button class="avatar top-avatar" data-page="members">${state.user?.email?.slice(0,1).toUpperCase()||'L'}</button></div></header>`}
+function topbar(){return `<header class="topbar"><div class="mobile-brand"><div class="brand-mark">m<span>.</span></div><b>meu espaço</b></div><div class="top-actions"><button class="icon-btn" aria-label="Notificações" data-action="notifications">♧<i></i></button><button class="avatar top-avatar" data-action="profile" aria-label="Sua conta">${state.user?.email?.slice(0,1).toUpperCase()||'L'}</button></div></header>`}
 function selectMonth(){return `<label class="month-control"><span>PERÍODO</span><button data-action="prev-month">‹</button><b>${monthName(currentDate())}</b><button data-action="next-month">›</button></label><label class="currency-control"><span>MOEDA</span><select class="currency-select" aria-label="Moeda de exibição"><option value="EUR" ${state.settings.currency==='EUR'?'selected':''}>€ EUR</option><option value="BRL" ${state.settings.currency==='BRL'?'selected':''}>R$ BRL</option><option value="USD" ${state.settings.currency==='USD'?'selected':''}>$ USD</option></select></label>`}
 function chartBars(){
   const rows=monthRows(),weeks=weekWindows().map(w=>({...w,rows:rows.filter(x=>weekNo(x.due_date)===w.n)}));
@@ -383,9 +384,49 @@ async function boot(){
   })();
   try{await bootPromise}finally{bootPromise=null}
 }
-if(supabase)supabase.auth.onAuthStateChange((_event,session)=>{if(session&&!state.user){state.user=session.user;setTimeout(()=>boot(),0)}});
+let accessCheckPending=false,accessSuspended=false;
+function clearSessionView(){
+  state.user=null;state.spaceId=null;state.spaces=[];state.expenses=[];state.income=[];
+  state.incomeOverrides={};state.occurrenceStatuses={};state.expenseRevisions={};
+  document.querySelectorAll('.modal-backdrop').forEach(el=>el.remove());
+  showStartup('Sessão ou acesso atualizado. Recarregando…');
+  location.replace(location.origin);
+}
+async function recheckSpaceAccess(){
+  if(!supabase||!state.user?.id||!state.spaceId||accessCheckPending)return;
+  const userId=state.user.id,spaceId=state.spaceId,role=state.role;
+  accessCheckPending=true;
+  try{
+    const result=await checkSpaceAccess(supabase,userId,spaceId,role);
+    if(state.user?.id!==userId||state.spaceId!==spaceId)return;
+    if(result==='revoked'||result==='changed'){clearSessionView();return}
+    if(result==='unavailable'){
+      accessSuspended=true;
+      document.querySelectorAll('.modal-backdrop').forEach(el=>el.remove());
+      showStartup('Não foi possível verificar seu acesso. Confira a conexão e tente novamente.',true);
+      accessCheckPending=false;
+      document.querySelector('#startup-retry').onclick=async()=>{
+        await recheckSpaceAccess();
+      };
+    }else if(accessSuspended){
+      accessSuspended=false;
+      render();
+    }
+  }catch{
+    accessSuspended=true;
+    document.querySelectorAll('.modal-backdrop').forEach(el=>el.remove());
+    showStartup('Não foi possível verificar seu acesso. Confira a conexão e tente novamente.',true);
+    document.querySelector('#startup-retry').onclick=()=>recheckSpaceAccess();
+  }finally{accessCheckPending=false}
+}
+if(supabase){
+  supabase.auth.onAuthStateChange((event,session)=>{
+    const action=authTransition(event,session,state.user?.id);
+    if(action==='clear'){clearSessionView();return}
+    if(action==='boot'){state.user=session.user;setTimeout(()=>boot(),0)}
+  });
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')void recheckSpaceAccess()});
+  window.addEventListener('focus',()=>void recheckSpaceAccess());
+  setInterval(()=>{if(document.visibilityState==='visible')void recheckSpaceAccess()},60000);
+}
 boot();
-
-
-
-
