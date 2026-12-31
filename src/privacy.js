@@ -1,3 +1,5 @@
+import {missingSession} from './session-recovery.js';
+
 export const privacyInformation = `<div class="privacy-information">
   <p>O aplicativo usa seu email para identificar a conta e controlar o acesso aos espaços. A senha é gerenciada pelo Supabase Auth.</p>
   <p>Os lançamentos financeiros, configurações e permissões são compartilhados com os membros autorizados do mesmo espaço. Convites incluem o email convidado e podem ser copiados para envio fora do aplicativo.</p>
@@ -34,11 +36,15 @@ export function downloadAccountExport(user,spaces){
   setTimeout(()=>URL.revokeObjectURL(url),10000);
 }
 
-export async function signOutCurrentSession(supabase, storage, userId) {
+export async function signOutCurrentSession(supabase, storage, userId, clearLocalAuth) {
   const {error}=await supabase.auth.signOut({scope:'local'});
   if(error){
-    const {data}=await supabase.auth.getSession();
-    if(data?.session)throw error;
+    if(missingSession(error)&&clearLocalAuth?.()){
+      // The server already rejected this session. Remove its local copy too.
+    }else{
+      const {data,error:sessionError}=await supabase.auth.getSession();
+      if(sessionError||data?.session)throw error;
+    }
   }
   try { if(userId)storage?.removeItem('selected-space:'+userId); } catch {}
 }

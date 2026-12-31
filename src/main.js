@@ -10,7 +10,8 @@ import { incomePlanningFields, bindIncomePlanning, allocationLabel, renderPlanni
 import { expandIncomeForMonth } from './income-recurrence.js';
 import { incomeFrequencyFields, bindIncomeFrequency, frequencyLabel } from './income-ui.js';
 import { createIncomeActions } from './income-actions.js';
-import { supabase } from './supabase.js';
+import { supabase, clearLocalAuth, sessionStorageKey } from './supabase.js';
+import { verifyEmptyMembership } from './session-recovery.js';
 import { checkSpaceAccess, authTransition } from './session-guard.js';
 import { recoveryMarker, renderPasswordRecovery } from './password-recovery.js';
 import { expandExpenses, resolveExpenseOccurrence, expenseStatusLabels } from './expense-recurrence.js';
@@ -38,7 +39,14 @@ function showRecovery(){
   document.querySelectorAll('.modal-backdrop').forEach(el=>el.remove());
   renderPasswordRecovery({client:supabase,onComplete:async()=>{
     recoveryUserId=null;recoveryMarker(null);recoveryLinkPending=false;removeRecoveryUrl();
-    await boot();
+    // Password changes can invalidate the recovery session. Start a fresh login.
+    state.user=null;
+    try{await supabase.auth.signOut({scope:'local'})}catch{}
+    if(!clearLocalAuth()){
+      showStartup('Senha alterada. Não foi possível limpar a sessão local. Feche esta aba e abra o aplicativo novamente.',true);
+      return;
+    }
+    location.replace(location.origin+'/?passwordUpdated=1');
   },onCancel:async()=>{
     const {error}=await supabase.auth.signOut({scope:'local'});
     if(error){const feedback=document.querySelector('#recovery-feedback');if(feedback)feedback.textContent='Não foi possível sair. Tente novamente.';return}
@@ -332,13 +340,18 @@ function profileModal(){
     busy=true;
     try{
       let storage;try{storage=window.localStorage}catch{}
-      await signOutCurrentSession(supabase,storage,state.user?.id);
+      await signOutCurrentSession(supabase,storage,state.user?.id,clearLocalAuth);
       location.replace(location.origin);
     }catch{toast('Não foi possível encerrar a sessão. Tente novamente.');busy=false}
   });
 }
 async function authScreen(){
   renderAuthScreen({supabase,onSignedIn:async user=>{state.user=user;await boot()},onPrivacy:privacyModal});
+  if(new URLSearchParams(location.search).get('passwordUpdated')==='1'){
+    const feedback=document.querySelector('#auth-feedback');
+    if(feedback)feedback.textContent='Senha alterada. Entre com a nova senha.';
+    history.replaceState(null,'',location.origin);
+  }
 }
 async function loadSpace(){
   if(!supabase||!state.user)return;
@@ -409,6 +422,26 @@ async function boot(){
     showStartup('Carregando seu espaço financeiro…');
     try{await loadSpace();await loadOccurrenceStatuses();await loadIncomeOverrides()}catch{if(showRecovery())return;showStartup('Não foi possível carregar as despesas. Verifique a conexão e tente novamente.',true);return}
     if(showRecovery())return;
+    if(!state.spaces?.length){
+      const session=await verifyEmptyMembership(supabase,state.user.id);
+      if(session==='expired'){
+        state.user=null;
+        if(!clearLocalAuth()){showStartup('Sessão expirada. Limpe os dados do site no navegador e entre novamente.',true);return}
+        location.replace(location.origin);return;
+      }
+      if(session==='unavailable'){showStartup('Não foi possível verificar sua sessão. Confira a conexão e tente novamente.',true);return}
+      // Re-read after refreshing the session before offering space creation.
+      try{await loadSpace();await loadOccurrenceStatuses();await loadIncomeOverrides()}
+      catch{showStartup('Não foi possível consultar seu espaço. Tente novamente.',true);return}
+      if(!state.spaces?.length){
+        const owned=await supabase.from('spaces').select('id').eq('created_by',state.user.id).limit(1);
+        if(owned.error){showStartup('Não foi possível verificar seus espaços existentes.',true);return}
+        if(owned.data?.length){
+          showStartup('Existe um espaço vinculado à sua conta, mas não foi possível carregar o acesso. Tente novamente.',true);
+          return;
+        }
+      }
+    }
     if(inviteId){
       if(!state.spaces?.some(s=>s.space_id===invitedSpace)){showInviteAccountHelp();return}
       history.replaceState(null,'',withoutInvitation(location.href));
@@ -459,6 +492,9 @@ async function recheckSpaceAccess(){
   }finally{accessCheckPending=false}
 }
 if(supabase){
+  window.addEventListener('storage',event=>{
+    if(event.key===sessionStorageKey&&event.newValue===null&&state.user)clearSessionView();
+  });
   supabase.auth.onAuthStateChange((event,session)=>{
     if(event==='PASSWORD_RECOVERY'&&session?.user?.id){
       recoveryUserId=session.user.id;recoveryMarker(recoveryUserId);
