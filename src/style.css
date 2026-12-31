@@ -79,6 +79,9 @@
 }
 .panel-bottom-note{flex-wrap:wrap}
 
+#password-requirements{margin:0;padding-left:18px;font-size:12px;line-height:1.55;color:#586554}
+#password-requirements[hidden]{display:none}
+
 /* Dashboard distribution uses the same typography as the weekly chart. */
 .distribution-panel .panel-head h2{font-size:16px}
 .distribution-panel .panel-head p{font-size:12px;color:#667163}

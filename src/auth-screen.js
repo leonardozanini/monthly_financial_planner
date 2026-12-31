@@ -1,4 +1,5 @@
 import {invitationId,invitationUrl} from './invitation-links.js';
+import {passwordRequirements} from './password-policy.js';
 
 export function renderAuthScreen({supabase,onSignedIn,onPrivacy}) {
   const invite=invitationId(location.search);
@@ -9,6 +10,7 @@ export function renderAuthScreen({supabase,onSignedIn,onPrivacy}) {
     <div class="eyebrow" id="auth-eyebrow"></div><h1 id="auth-title"></h1><p id="auth-description"></p>
     <form id="auth-form"><label>Email<input required type="email" name="email" autocomplete="email" placeholder="voce@email.com"></label>
       <label>Senha<input required type="password" name="password" minlength="6" placeholder="Mínimo de 6 caracteres"></label>
+      <ul id="password-requirements" hidden aria-label="Requisitos da senha"></ul>
       <p id="auth-feedback" role="status"></p><button class="primary-btn" type="submit" id="auth-submit"></button>
       <button class="auth-signup" type="button" id="auth-toggle"></button></form>
     <small class="auth-privacy">Seus dados financeiros ficam protegidos por políticas de acesso do espaço.</small>
@@ -17,6 +19,17 @@ export function renderAuthScreen({supabase,onSignedIn,onPrivacy}) {
     </main>`;
   const form=document.querySelector('#auth-form'), feedback=document.querySelector('#auth-feedback');
   const submit=document.querySelector('#auth-submit'), toggle=document.querySelector('#auth-toggle');
+  const requirements=document.querySelector('#password-requirements');
+  function showRequirements(){
+    requirements.hidden=mode!=='signup';
+    if(requirements.hidden)return;
+    requirements.replaceChildren(...passwordRequirements(form.elements.password.value).map(rule=>{
+      const item=document.createElement('li');
+      item.textContent=(rule.met?'✓ ':'○ ')+rule.label;
+      return item;
+    }));
+  }
+  form.elements.password.addEventListener('input',showRequirements);
   document.querySelector('#auth-privacy').onclick=()=>onPrivacy?.();
   function update(){
     const signup=mode==='signup';
@@ -29,18 +42,23 @@ export function renderAuthScreen({supabase,onSignedIn,onPrivacy}) {
     submit.textContent=signup?'Criar conta':'Entrar no meu espaço ↗';
     toggle.textContent=signup?'Já tenho conta. Entrar':'Ainda não tenho conta. Criar conta';
     feedback.textContent='';
+    showRequirements();
   }
   toggle.onclick=()=>{mode=mode==='signup'?'login':'signup';form.elements.password.value='';update()};
   form.onsubmit=async event=>{
     event.preventDefault();
     const email=form.elements.email.value.trim(),password=form.elements.password.value;
+    if(mode==='signup'&&passwordRequirements(password).some(rule=>!rule.met)){
+      feedback.textContent='A senha precisa cumprir os requisitos indicados.';
+      return;
+    }
     submit.disabled=true;feedback.textContent='';
     try {
       if(mode==='signup'){
         const {data,error}=await supabase.auth.signUp({email,password,options:{
           emailRedirectTo:invite?invitationUrl(invite,location.origin):location.origin
         }});
-        if(error){feedback.textContent='Não foi possível criar a conta. Confira o email e tente novamente.';return}
+        if(error){feedback.textContent=error.code==='weak_password'?'A senha não atende à política de segurança. Escolha outra.':'Não foi possível criar a conta. Confira o email e tente novamente.';return}
         if(data.session&&data.user){await onSignedIn(data.user);return}
         feedback.textContent='Confira seu email e confirme o cadastro para continuar. Se já tiver conta, entre com sua senha.';
       }else{
