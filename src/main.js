@@ -284,7 +284,7 @@ async function setExpenseStatus(id,status,paidDate=null){
   const expense=state.expenses.find(row=>row.id===expenseId);
   if(!expense)return;
   const resolved=occurrenceDate?resolveExpenseOccurrence(expense,occurrenceDate,state.occurrenceStatuses,state.expenseRevisions):null;
-  const payload=occurrenceDate?occurrencePayload(expense,occurrenceDate,status,status==='paid'?{...expenseFields(resolved),paid_date:paidDate}:{paid_date:null}):null;
+  const payload=occurrenceDate?occurrencePayload(expense,occurrenceDate,status,{...expenseFields(resolved),paid_date:status==='paid'?paidDate:null}):null;
   savingExpenseStatuses.add(id);
   try{
     if(supabase&&!state.demo){
@@ -375,10 +375,16 @@ async function saveExpenseEdit(row,source){
         if(resolved.status!=='paid')return null;
         return occurrencePayload(source,date,'paid',{...expenseFields(resolved),paid_date:resolved.paid_date||null,due_date_override:resolved.due_date===date?null:resolved.due_date});
       }).filter(Boolean);
-      if(snapshots.length&&supabase&&!state.demo)await remote(supabase.from('expense_occurrences').upsert(snapshots,{onConflict:'expense_id,occurrence_date'}));
+      let revision={expense_id:source.id,effective_date:row.scheduledDate,updated_at:new Date().toISOString(),...fields};
+      if(supabase&&!state.demo)revision=await remote(supabase.rpc('save_expense_future',{
+        p_expense:source.id,p_effective:row.scheduledDate,p_description:fields.description,p_amount:fields.amount,
+        p_category:fields.category,p_essential:fields.essential,p_reminder:fields.reminder
+      }));
       for(const record of snapshots)state.occurrenceStatuses[`${source.id}:${record.occurrence_date}`]=record;
-      const revision={expense_id:source.id,effective_date:row.scheduledDate,updated_at:new Date().toISOString(),...fields};
-      if(supabase&&!state.demo)await remote(supabase.from('expense_revisions').upsert(revision,{onConflict:'expense_id,effective_date'}).select('expense_id').single());
+      for(const [key,record] of Object.entries(state.occurrenceStatuses)){
+        if(!key.startsWith(source.id+':')||key.slice(source.id.length+1)<row.scheduledDate||!record||typeof record!=='object'||record.status==='paid')continue;
+        state.occurrenceStatuses[key]={...record,description:null,amount:null,category:null,essential:null,reminder:null,updated_at:revision.updated_at};
+      }
       const revisions=state.expenseRevisions[source.id]||[];
       state.expenseRevisions[source.id]=[...revisions.filter(r=>r.effective_date!==row.scheduledDate),revision];
     }

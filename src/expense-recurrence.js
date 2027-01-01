@@ -43,16 +43,20 @@ function scheduledDates(expense, start, end) {
 }
 
 const editableFields = ['description','amount','category','essential','reminder'];
+const timestamp = value => value ? Date.parse(value) : NaN;
 
 export function resolveExpenseOccurrence(expense, scheduledDate, occurrences = {}, revisions = {}) {
   const saved = occurrences[expense.id+':'+scheduledDate];
   const record = typeof saved === 'string' ? {status:saved} : saved;
   const changes = (revisions[expense.id] || []).filter(change=>change.effective_date<=scheduledDate)
-    .sort((a,b)=>(a.updated_at||'').localeCompare(b.updated_at||'') || a.effective_date.localeCompare(b.effective_date));
+    .sort((a,b)=>(timestamp(a.updated_at)||0)-(timestamp(b.updated_at)||0) || a.effective_date.localeCompare(b.effective_date));
   const revision = changes.at(-1), row = {...expense};
+  // A later series edit supersedes an older unpaid occurrence override.
+  const useRecord = !revision || record?.status === 'paid' || !Number.isFinite(timestamp(record?.updated_at)) ||
+    !Number.isFinite(timestamp(revision.updated_at)) || timestamp(record.updated_at) >= timestamp(revision.updated_at);
   for (const field of editableFields) {
     if (revision?.[field] != null) row[field] = revision[field];
-    if (record?.[field] != null) row[field] = record[field];
+    if (useRecord && record?.[field] != null) row[field] = record[field];
   }
   return {...row, id:`${expense.id}::${scheduledDate}`,
     due_date:record?.due_date_override || scheduledDate,
