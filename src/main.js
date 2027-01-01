@@ -16,6 +16,7 @@ import { verifyEmptyMembership } from './session-recovery.js';
 import { checkSpaceAccess, authTransition } from './session-guard.js';
 import { recoveryMarker, renderPasswordRecovery } from './password-recovery.js';
 import { expandExpenses, resolveExpenseOccurrence, expenseStatusLabels } from './expense-recurrence.js';
+import {upcomingReminders,reminderNoticeKey} from './reminders.js';
 
 initializeLanguage();
 const today = new Date();
@@ -58,7 +59,8 @@ function showRecovery(){
 }
 if(!supabase){try{const saved=JSON.parse(localStorage.getItem(demoStorageKey)||'null');if(saved){state={...state,...saved,settings:{...state.settings,...saved.settings},demo:true}}}catch{}}
 function saveDemo(){if(supabase)return;try{localStorage.setItem(demoStorageKey,JSON.stringify({expenses:state.expenses,income:state.income,occurrenceStatuses:state.occurrenceStatuses,expenseRevisions:state.expenseRevisions,settings:state.settings}))}catch{}}
-let toastTimer;
+let toastTimer,renderVersion=0,reminderRefresh=null;
+const shownReminderNotices=new Set();
 const icons={overview:'◫',expenses:'▤',income:'↗',insights:'◌',members:'♧'};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function currentDate(){const [y,m]=state.month.split('-').map(Number);return new Date(y,m-1,1)}
@@ -74,9 +76,104 @@ function weekRangeLabel(start,end){const fmt=d=>`${String(d.getDate()).padStart(
 function weekWindows(){const first=currentDate(),last=new Date(first.getFullYear(),first.getMonth()+1,0),daysFromThursday=(first.getDay()-4+7)%7;let start=addDays(first,-daysFromThursday);const weeks=[];while(start<=last){if(monthKey(addDays(start,3))===state.month)weeks.push({n:weeks.length+1,start,end:addDays(start,6)});start=addDays(start,7)}return weeks}
 function weekNo(d){const date=new Date(d+'T12:00:00');return weekWindows().find(w=>date>=w.start&&date<addDays(w.start,7))?.n||0}
 function toast(s){s=t(s);const el=document.querySelector('.toast');if(!el)return;el.textContent=t(s);el.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>el.classList.remove('show'),2500)}
+function currentReminders(){
+  if(accessSuspended||(!state.demo&&(!state.user?.id||!state.spaceId)))return [];
+  return upcomingReminders(state.expenses,new Date(),state.occurrenceStatuses,state.expenseRevisions);
+}
+function reminderDataSignature(expenses,occurrences,revisions){
+  const sortObject=obj=>Object.fromEntries(Object.entries(obj).sort(([a],[b])=>a.localeCompare(b)));
+  return JSON.stringify([
+    expenses.slice().sort((a,b)=>a.id.localeCompare(b.id)),
+    sortObject(occurrences),
+    sortObject(Object.fromEntries(Object.entries(revisions).map(([id,rows])=>[id,rows.slice().sort((a,b)=>a.effective_date.localeCompare(b.effective_date))])))
+  ]);
+}
+async function refreshReminderData(){
+  if(!supabase||state.demo||!state.user?.id||!state.spaceId||accessSuspended||
+    document.querySelector('.modal-backdrop')||savingExpenseStatuses.size)return true;
+  if(reminderRefresh)return reminderRefresh;
+  const userId=state.user.id,spaceId=state.spaceId,version=renderVersion;
+  reminderRefresh=(async()=>{
+    try{
+      const [expenses,occurrences,revisions]=await Promise.all([
+        supabase.from('expenses').select('*').eq('space_id',spaceId),
+        supabase.from('expense_occurrences').select('*,expenses!inner(space_id)').eq('expenses.space_id',spaceId),
+        supabase.from('expense_revisions').select('*,expenses!inner(space_id)').eq('expenses.space_id',spaceId)
+      ]);
+      if(expenses.error||occurrences.error||revisions.error)return false;
+      if(state.user?.id!==userId||state.spaceId!==spaceId||renderVersion!==version||accessSuspended||
+        document.querySelector('.modal-backdrop')||savingExpenseStatuses.size)return true;
+      const statuses=Object.fromEntries((occurrences.data||[]).map(row=>[`${row.expense_id}:${row.occurrence_date}`,row]));
+      const changes={};
+      for(const row of revisions.data||[])(changes[row.expense_id]??=[]).push(row);
+      const rows=expenses.data||[];
+      const changed=reminderDataSignature(rows,statuses,changes)!==
+        reminderDataSignature(state.expenses,state.occurrenceStatuses,state.expenseRevisions);
+      if(changed){state.expenses=rows;state.occurrenceStatuses=statuses;state.expenseRevisions=changes;render()}
+      return true;
+    }catch{return false}
+    finally{reminderRefresh=null}
+  })();
+  return reminderRefresh;
+}
+function reminderTiming(days){
+  return days===0?bi('Vence hoje','Due today'):days===1?bi('Vence amanhã','Due tomorrow'):
+    bi(`Vence em ${days} dias`,`Due in ${days} days`);
+}
+function syncReminderIndicator(){
+  const trigger=document.querySelector('[data-action="notifications"]');
+  if(!trigger||accessSuspended)return;
+  const rows=currentReminders(),badge=trigger.querySelector('.reminder-badge');
+  badge.hidden=!rows.length;badge.textContent=rows.length>99?'99+':String(rows.length);
+  trigger.setAttribute('aria-label',bi(`Notificações de vencimento, ${rows.length} contas`,`Due date notifications, ${rows.length} bills`));
+  const checkpoints=rows.filter(row=>row.daysUntil===3||row.daysUntil===1);
+  if(!checkpoints.length||document.visibilityState==='hidden')return;
+  const key=reminderNoticeKey(state.user?.id,state.spaceId);
+  if(shownReminderNotices.has(key))return;
+  try{
+    if(sessionStorage.getItem(key))return;
+    sessionStorage.setItem(key,'shown');
+  }catch{}
+  shownReminderNotices.add(key);
+  toast(bi(`${checkpoints.length} conta(s) com vencimento próximo. Abra as notificações.`,
+    `${checkpoints.length} bill(s) due soon. Open notifications.`));
+}
+async function showReminders(){
+  const refreshed=await refreshReminderData();
+  const trigger=document.querySelector('[data-action="notifications"]');
+  if(!trigger||accessSuspended||document.querySelector('.modal-backdrop'))return;
+  const rows=currentReminders();
+  const body=html`<p class="reminder-intro">Lembretes de 3 dias e 1 dia antes do vencimento, incluindo contas que vencem hoje.</p>
+    ${refreshed?'':html`<p class="reminder-intro" role="status">Não foi possível atualizar os lembretes. Confira sua conexão e tente novamente.</p>`}
+    ${rows.length?html`<ul class="reminder-list">${rows.map((row,index)=>html`<li class="reminder-item">
+      <div><strong>${esc(row.description)}</strong><small>${reminderTiming(row.daysUntil)} · ${new Intl.DateTimeFormat(uiLocale(),{day:'2-digit',month:'short',year:'numeric'}).format(new Date(row.due_date+'T12:00:00'))}</small>
+      <span class="reminder-amount">${money(row.amount)}</span></div>
+      ${state.role!=='viewer'?html`<button type="button" class="outline-btn" data-reminder-edit="${index}">Editar</button>`:''}
+    </li>`).join('')}</ul>`:'<p class="reminder-empty">'+bi('Nenhum vencimento com lembrete nos próximos 3 dias.','No enabled reminders due in the next 3 days.')+'</p>'}`;
+  openModal('Lembretes de vencimento',body,'Fechar',()=>close());
+  const backdrop=document.querySelector('.modal-backdrop:last-of-type');
+  function close(){backdrop.remove();trigger?.focus()}
+  backdrop.classList.add('reminder-backdrop');
+  backdrop.querySelector('.modal-actions .outline-btn')?.remove();
+  backdrop.querySelectorAll('[data-action="close-modal"]').forEach(button=>button.onclick=close);
+  backdrop.querySelectorAll('[data-reminder-edit]').forEach(button=>button.onclick=()=>{
+    const row=rows[Number(button.dataset.reminderEdit)];if(!row)return;
+    close();openExpenseEdit(row.id,row);
+  });
+  backdrop.addEventListener('keydown',event=>{
+    if(event.key==='Escape'){event.preventDefault();close();return}
+    if(event.key!=='Tab')return;
+    const focusable=[...backdrop.querySelectorAll('button:not([disabled]), [href], input:not([disabled])')];
+    if(!focusable.length)return;
+    if(event.shiftKey&&document.activeElement===focusable[0]){event.preventDefault();focusable.at(-1).focus()}
+    else if(!event.shiftKey&&document.activeElement===focusable.at(-1)){event.preventDefault();focusable[0].focus()}
+  });
+  backdrop.addEventListener('click',event=>{if(event.target===backdrop)trigger?.focus()});
+  backdrop.querySelector('.close-modal')?.focus();
+}
 function total(rows,key='amount'){return rows.reduce((a,x)=>a+(Number(x[key])||0),0)}
 function nav(){return html`<aside class="sidebar"><div class="brand"><img class="brand-mark" src="/brand/icon.svg" alt="" aria-hidden="true"><div><b>Meu Espaço</b><small>Finanças compartilhadas</small></div></div><button type="button" class="space-select" data-action="switch-space"><div class="space-avatar">${esc(state.workspace.slice(0,2).toUpperCase())}</div><div><b>${esc(state.workspace)}</b><small>Espaço compartilhado</small></div><span class="chev">⌄</span></button><div class="nav-label">MENU</div><nav>${[['overview','Visão geral'],['expenses','Contas e despesas'],['income','Receitas'],['insights','Análise de gastos'],['members','Pessoas']].map(([p,l])=>html`<button class="nav-item ${state.page===p?'active':''}" data-page="${p}"><span class="nav-icon">${icons[p]}</span>${t(l)}${p==='expenses'?html`<span class="nav-count">${monthRows().filter(x=>x.status==='pending'&&!x.recurrenceOccurrence).length}</span>`:''}</button>`).join('')}</nav><div class="sidebar-bottom"><div class="tip-card"><div class="tip-icon">✳</div><b>Pequenos passos,<br>mais clareza.</b><p>Seu panorama financeiro está tomando forma.</p></div><button class="profile" data-action="profile"><div class="avatar">${state.user?.email?.slice(0,1).toUpperCase()||'L'}</div><div><b>${esc(state.user?.email?.split('@')[0]||'Minha conta')}</b><small>${state.role==='admin'?t('Administrador'):state.role==='viewer'?t('Visualizador'):t('Editor')}</small></div><span>···</span></button></div></aside>`}
-function topbar(){return html`<header class="topbar"><div class="mobile-brand"><img class="brand-mark" src="/brand/icon.svg" alt="" aria-hidden="true"><div><b>Meu Espaço</b><small>Finanças compartilhadas</small></div></div><div class="top-actions">${languagePicker()}<button class="icon-btn" aria-label="Notificações" data-action="notifications">♧<i></i></button><button class="avatar top-avatar" data-action="profile" aria-label="Sua conta">${state.user?.email?.slice(0,1).toUpperCase()||'L'}</button></div></header>`}
+function topbar(){return html`<header class="topbar"><div class="mobile-brand"><img class="brand-mark" src="/brand/icon.svg" alt="" aria-hidden="true"><div><b>Meu Espaço</b><small>Finanças compartilhadas</small></div></div><div class="top-actions">${languagePicker()}<button type="button" class="icon-btn reminder-trigger" aria-label="Notificações de vencimento" data-action="notifications"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 20a2 2 0 0 0 4 0"/></svg><span class="reminder-badge" hidden></span></button><button class="avatar top-avatar" data-action="profile" aria-label="Sua conta">${state.user?.email?.slice(0,1).toUpperCase()||'L'}</button></div></header>`}
 function selectMonth(){return html`<label class="month-control"><span>PERÍODO</span><button data-action="prev-month">‹</button><b>${monthName(currentDate())}</b><button data-action="next-month">›</button></label><label class="currency-control"><span>MOEDA</span><select class="currency-select" aria-label="Moeda de exibição"><option value="EUR" ${state.settings.currency==='EUR'?'selected':''}>€ EUR</option><option value="BRL" ${state.settings.currency==='BRL'?'selected':''}>R$ BRL</option><option value="USD" ${state.settings.currency==='USD'?'selected':''}>$ USD</option></select></label>`}
 function chartBars(){
   const rows=monthRows(),weeks=weekWindows().map(w=>({...w,rows:rows.filter(x=>weekNo(x.due_date)===w.n)}));
@@ -115,9 +212,9 @@ function spaceSwitchModal(){
   });
 }
 function navigatePage(page){state.page=page;render();if(page==='members')refreshMembers()}
-function render(){const pages={overview:dashboard,expenses:expensesPage,income:incomePage,insights:insightsPage,members:membersPage};document.querySelector('#app').innerHTML=html`${nav()}<main class="main-area">${topbar()}<div class="page-content">${pages[state.page]()}<footer><button class="privacy-link" data-action="privacy">Privacidade e dados</button> · Feito para trazer mais clareza ao dia a dia <span>✳</span> <small>${state.demo?t('Modo demonstração'):t('Conectado com segurança')}</small></footer></div></main><nav class="mobile-nav">${[['overview','Início'],['expenses','Contas'],['income','Receitas'],['insights','Análise'],['members','Pessoas']].map(([p,l])=>html`<button data-page="${p}" class="${state.page===p?'active':''}"><span>${icons[p]}</span>${t(l)}</button>`).join('')}</nav><div class="toast"></div>`;bind()}
+function render(){renderVersion++;const pages={overview:dashboard,expenses:expensesPage,income:incomePage,insights:insightsPage,members:membersPage};document.querySelector('#app').innerHTML=html`${nav()}<main class="main-area">${topbar()}<div class="page-content">${pages[state.page]()}<footer><button class="privacy-link" data-action="privacy">Privacidade e dados</button> · Feito para trazer mais clareza ao dia a dia <span>✳</span> <small>${state.demo?t('Modo demonstração'):t('Conectado com segurança')}</small></footer></div></main><nav class="mobile-nav">${[['overview','Início'],['expenses','Contas'],['income','Receitas'],['insights','Análise'],['members','Pessoas']].map(([p,l])=>html`<button data-page="${p}" class="${state.page===p?'active':''}"><span>${icons[p]}</span>${t(l)}</button>`).join('')}</nav><div class="toast" role="status" aria-live="polite"></div>`;bind();syncReminderIndicator()}
 function openModal(title,body,save='Salvar',onSave=saveModal){title=t(title);save=t(save);document.body.insertAdjacentHTML('beforeend',html`<div class="modal-backdrop" data-action="close-modal"><section class="modal" role="dialog" aria-modal="true"><div class="modal-head"><h2>${title}</h2><button class="close-modal" data-action="close-modal">×</button></div>${body}<div class="modal-actions"><button class="outline-btn" data-action="close-modal">Cancelar</button><button class="primary-btn" data-action="modal-save">${save}</button></div></section></div>`);const backdrop=document.querySelector('.modal-backdrop:last-of-type');backdrop.querySelector('[data-action="modal-save"]').onclick=onSave;backdrop.querySelectorAll('[data-action="close-modal"]').forEach(button=>button.onclick=()=>backdrop.remove());backdrop.addEventListener('click',e=>{if(e.target===backdrop)backdrop.remove()})}
-function expenseModal(){openModal('Adicionar despesa',html`<form id="expense-form" class="form-grid"><label class="full">Descrição<input required name="description" placeholder="Ex.: Poupança, ações ou corretora" /></label><label>Valor<input required name="amount" inputmode="decimal" placeholder="0,00" /></label><label>Categoria<select name="category"><option>Alimentação</option><option>Mercado</option><option>Moradia</option><option>Contas básicas</option><option>Financiamentos</option><option>Transporte</option><option>Saúde</option><option>Assinaturas</option><option value="${investmentCategory}">${t(investmentCategory)}</option><option>Lojas</option><option>Outros</option></select></label><label>Vencimento<input required type="date" name="due_date" value="${iso(today.getDate())}" /></label><label>Recorrência<select name="recurrence"><option value="once">Pontual</option><option value="monthly">Mensal</option><option value="weekly">Semanal — a cada 7 dias</option><option value="annual">Anual</option></select></label><label class="check-label"><input type="checkbox" name="essential" checked /> Despesa essencial</label><label class="check-label"><input type="checkbox" name="reminder" /> Lembrar antes do vencimento</label><label class="check-label"><input type="checkbox" name="paid" /> Já foi paga</label><label>Data do pagamento, se paga<input type="date" name="paid_date" value="${localDate()}" /></label></form><p class="modal-hint">Para investimentos, informe o tipo e o destino na descrição. A recorrência mensal usa o dia deste vencimento. Em meses curtos, usa o último dia. Você pode editar uma ocorrência ou as próximas pelo lápis.</p>`)}
+function expenseModal(){openModal('Adicionar despesa',html`<form id="expense-form" class="form-grid"><label class="full">Descrição<input required name="description" placeholder="Ex.: Poupança, ações ou corretora" /></label><label>Valor<input required name="amount" inputmode="decimal" placeholder="0,00" /></label><label>Categoria<select name="category"><option>Alimentação</option><option>Mercado</option><option>Moradia</option><option>Contas básicas</option><option>Financiamentos</option><option>Transporte</option><option>Saúde</option><option>Assinaturas</option><option value="${investmentCategory}">${t(investmentCategory)}</option><option>Lojas</option><option>Outros</option></select></label><label>Vencimento<input required type="date" name="due_date" value="${iso(today.getDate())}" /></label><label>Recorrência<select name="recurrence"><option value="once">Pontual</option><option value="monthly">Mensal</option><option value="weekly">Semanal — a cada 7 dias</option><option value="annual">Anual</option></select></label><label class="check-label"><input type="checkbox" name="essential" checked /> Despesa essencial</label><label class="check-label"><input type="checkbox" name="reminder" /> Lembrar 3 dias e 1 dia antes</label><label class="check-label"><input type="checkbox" name="paid" /> Já foi paga</label><label>Data do pagamento, se paga<input type="date" name="paid_date" value="${localDate()}" /></label></form><p class="modal-hint">Para investimentos, informe o tipo e o destino na descrição. A recorrência mensal usa o dia deste vencimento. Em meses curtos, usa o último dia. Você pode editar uma ocorrência ou as próximas pelo lápis.</p>`)}
 function incomeModal(income=null,desiredStatus=null){
   if(state.role==='viewer')return;
   const amountText=value=>value==null?'':(Number(value)/100).toFixed(2).replace('.',',');
@@ -206,9 +303,9 @@ function requestExpenseStatus(id,status){
     if(await setExpenseStatus(id,status,form.elements.paid_date.value))document.querySelector('.modal-backdrop')?.remove();
   });
 }
-function openExpenseEdit(id){
+function openExpenseEdit(id,reminderRow=null){
   if(state.role==='viewer')return;
-  const row=[...monthRows(),...calendarRows()].find(item=>item.id===id);
+  const row=reminderRow||[...monthRows(),...calendarRows()].find(item=>item.id===id);
   if(!row)return;
   const source=state.expenses.find(item=>item.id===(row.recurrenceParentId||row.id));
   if(!source)return;
@@ -221,7 +318,7 @@ function openExpenseEdit(id){
     <label>Categoria<select name="category">${categories.map(c=>html`<option ${c===row.category?'selected':''}>${esc(c)}</option>`).join('')}</select></label>
     <label>Vencimento<input required type="date" name="due_date" value="${row.due_date}"></label>
     <label class="check-label"><input type="checkbox" name="essential" ${row.essential?'checked':''}> Despesa essencial</label>
-    <label class="check-label"><input type="checkbox" name="reminder" ${row.reminder?'checked':''}> Lembrar antes do vencimento</label>
+    <label class="check-label"><input type="checkbox" name="reminder" ${row.reminder?'checked':''}> Lembrar 3 dias e 1 dia antes</label>
   </form><p class="modal-hint">Alterações nas próximas ocorrências mantêm o dia da série. Para mudar uma data específica, escolha somente esta ocorrência. Pagamentos já registrados são preservados.</p>`,
   'Salvar',()=>saveExpenseEdit(row,source));
   const form=document.querySelector('#edit-expense-form');
@@ -302,7 +399,7 @@ document.addEventListener('click',event=>{
   const button=event.target.closest('[data-expense-status]');
   if(button&&!button.disabled)requestExpenseStatus(button.dataset.expenseId,button.dataset.expenseStatus);
 });
-function bind(){document.querySelectorAll('[data-action^="dashboard-"]').forEach(x=>x.onclick=()=>{state.dashboardView=x.dataset.action==='dashboard-cash'?'cash':'plan';render()});document.querySelectorAll('[data-page]').forEach(x=>x.onclick=()=>navigatePage(x.dataset.page));document.querySelectorAll('[data-action]').forEach(x=>x.onclick=async()=>{const a=x.dataset.action;if(a==='dashboard-plan'||a==='dashboard-cash'){state.dashboardView=a==='dashboard-cash'?'cash':'plan';render();return}if(a==='prev-month'||a==='next-month'){const d=currentDate();d.setMonth(d.getMonth()+(a==='next-month'?1:-1));state.month=monthKey(d);render()}if(a==='switch-space')spaceSwitchModal();if(a==='quick-add')expenseModal();if(a==='expense-view-financial'){state.expenseView='financial';render()}if(a==='expense-view-calendar'){state.expenseView='calendar';render()}if(a==='add-income')incomeModal();if(a==='settings')settingsModal();if(a==='invite')inviteModal();if(a==='close-modal')document.querySelector('.modal-backdrop')?.remove();if(a==='modal-save')saveModal();if(a==='toggle-paid'){const bill=state.expenses.find(y=>y.id===x.dataset.id);bill.status=bill.status==='paid'?'pending':'paid';saveDemo();render();toast(bill.status==='paid'?'Conta marcada como paga':'Conta marcada como pendente')}if(a==='notifications')toast(`${monthRows().filter(y=>y.reminder&&y.status==='pending').length} lembretes de contas próximos`);if(a==='profile')profileModal();if(a==='privacy')privacyModal();if(a==='role-menu')toast('Gestão de papéis disponível para admins')});document.querySelectorAll('.month-control button').forEach(x=>x.onclick=()=>{const d=currentDate();d.setMonth(d.getMonth()+(x.dataset.action==='next-month'?1:-1));state.month=monthKey(d);render()});document.querySelector('.currency-select')?.addEventListener('change',async e=>{const previous=state.settings.currency,next=e.target.value;if(supabase&&!state.demo&&state.spaceId){const result=await supabase.from('spaces').update({currency:next}).eq('id',state.spaceId);if(result.error){toast('Não foi possível alterar a moeda.');e.target.value=previous;return}}state.settings.currency=next;saveDemo();render();toast(`Moeda alterada para ${next}`)})}
+function bind(){document.querySelectorAll('[data-action^="dashboard-"]').forEach(x=>x.onclick=()=>{state.dashboardView=x.dataset.action==='dashboard-cash'?'cash':'plan';render()});document.querySelectorAll('[data-page]').forEach(x=>x.onclick=()=>navigatePage(x.dataset.page));document.querySelectorAll('[data-action]').forEach(x=>x.onclick=async()=>{const a=x.dataset.action;if(a==='dashboard-plan'||a==='dashboard-cash'){state.dashboardView=a==='dashboard-cash'?'cash':'plan';render();return}if(a==='prev-month'||a==='next-month'){const d=currentDate();d.setMonth(d.getMonth()+(a==='next-month'?1:-1));state.month=monthKey(d);render()}if(a==='switch-space')spaceSwitchModal();if(a==='quick-add')expenseModal();if(a==='expense-view-financial'){state.expenseView='financial';render()}if(a==='expense-view-calendar'){state.expenseView='calendar';render()}if(a==='add-income')incomeModal();if(a==='settings')settingsModal();if(a==='invite')inviteModal();if(a==='close-modal')document.querySelector('.modal-backdrop')?.remove();if(a==='modal-save')saveModal();if(a==='toggle-paid'){const bill=state.expenses.find(y=>y.id===x.dataset.id);bill.status=bill.status==='paid'?'pending':'paid';saveDemo();render();toast(bill.status==='paid'?'Conta marcada como paga':'Conta marcada como pendente')}if(a==='notifications')showReminders();if(a==='profile')profileModal();if(a==='privacy')privacyModal();if(a==='role-menu')toast('Gestão de papéis disponível para admins')});document.querySelectorAll('.month-control button').forEach(x=>x.onclick=()=>{const d=currentDate();d.setMonth(d.getMonth()+(x.dataset.action==='next-month'?1:-1));state.month=monthKey(d);render()});document.querySelector('.currency-select')?.addEventListener('change',async e=>{const previous=state.settings.currency,next=e.target.value;if(supabase&&!state.demo&&state.spaceId){const result=await supabase.from('spaces').update({currency:next}).eq('id',state.spaceId);if(result.error){toast('Não foi possível alterar a moeda.');e.target.value=previous;return}}state.settings.currency=next;saveDemo();render();toast(`Moeda alterada para ${next}`)})}
 async function saveModal(){const modal=document.querySelector('.modal');const form=modal?.querySelector('form');if(!form)return;const data=Object.fromEntries(new FormData(form));if(form.id==='expense-form'){const row={id:crypto.randomUUID(),description:data.description.trim(),amount:cents(data.amount),category:data.category,due_date:data.due_date,status:data.paid?'paid':'pending',paid_date:data.paid?(data.paid_date||localDate()):null,essential:form.elements.essential.checked,recurrence:data.recurrence,reminder:form.elements.reminder.checked};if(!row.amount){toast('Informe um valor válido');return}const result=await persist('expenses',row);if(result.error){toast('Não foi possível salvar. Confira a migração e o acesso.');return}state.expenses.unshift(row);state.page='expenses'}else if(form.id==='income-form'){await saveIncome(null);return}else if(form.id==='settings-form'){
   const name=String(data.space_name||'').trim();
   if(!name||name.length>80){toast('Informe um nome de até 80 caracteres.');return}
@@ -411,7 +508,7 @@ async function boot(){
     const inviteId=invitationId(location.search);
     if(!state.user){
       await authScreen();
-      if(!document.querySelector('.toast'))document.querySelector('#app')?.insertAdjacentHTML('beforeend',markup('<div class="toast"></div>'));
+      if(!document.querySelector('.toast'))document.querySelector('#app')?.insertAdjacentHTML('beforeend',markup('<div class="toast" role="status" aria-live="polite"></div>'));
       return;
     }
     let invitedSpace=null;
@@ -511,6 +608,13 @@ if(supabase){
   window.addEventListener('focus',()=>void recheckSpaceAccess());
   setInterval(()=>{if(document.visibilityState==='visible')void recheckSpaceAccess()},60000);
 }
+document.addEventListener('visibilitychange',()=>{
+  if(document.visibilityState==='visible'){
+    syncReminderIndicator();void refreshReminderData();
+  }
+});
+setInterval(()=>{if(document.visibilityState==='visible')syncReminderIndicator()},60000);
+setInterval(()=>{if(document.visibilityState==='visible')void refreshReminderData()},300000);
 boot();
 
 
