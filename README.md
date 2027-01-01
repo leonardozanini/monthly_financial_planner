@@ -78,6 +78,7 @@ Configure os redirects correspondentes no Supabase Auth.
 ## Segurança e operação
 
 O isolamento dos espaços depende das políticas RLS e das migrações aplicadas.
+O atendimento de solicitações de exclusão está em [ACCOUNT-DELETION.md](ACCOUNT-DELETION.md).
 Os testes JavaScript não substituem a validação de RLS em um projeto de
 homologação. Consulte [Privacidade](PRIVACIDADE-LGPD.md) e
 [Backup e recuperação](scripts/BACKUP.md). Backups contêm dados privados e
