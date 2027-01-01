@@ -1,5 +1,9 @@
 // Interface language is local to this browser. Financial data and currency are unchanged.
 const english = {
+  'Para solicitar exclusão da conta, use a opção abaixo quando estiver conectado. A solicitação passa por análise antes da exclusão. Para acesso ou correção, procure o administrador do espaço.':'To request account deletion, use the option below when signed in. Requests are reviewed before deletion. For access or correction, contact the space administrator.',
+  'Não foi possível consultar a solicitação.':'Could not check the request.',
+  'Baixar dados da conta':'Download account data',
+  'Cancelar':'Cancel',
   'meu espaço':'My Finance Space', 'Meu Espaço':'My Finance Space', 'Meu espaço':'My Finance Space',
   'Finanças compartilhadas':'Shared Finance Planner', 'Espaço compartilhado':'Shared space',
   'Visão geral':'Overview', 'Contas e despesas':'Bills and expenses', 'Receitas':'Income',

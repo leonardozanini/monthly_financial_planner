@@ -5,7 +5,7 @@ export const privacyInformation = html`<div class="privacy-information">
   <p>O aplicativo usa seu email para identificar a conta e controlar o acesso aos espaços. A senha é gerenciada pelo Supabase Auth.</p>
   <p>Os lançamentos financeiros, configurações e permissões são compartilhados com os membros autorizados do mesmo espaço. Convites incluem o email convidado e podem ser copiados para envio fora do aplicativo.</p>
   <p>O Supabase fornece autenticação e banco de dados. A Vercel hospeda o aplicativo.</p>
-  <p>Para solicitar acesso, correção ou exclusão dos seus dados, procure o administrador do espaço. Algumas solicitações precisam de atendimento manual.</p>
+  <p>Para solicitar exclusão da conta, use a opção abaixo quando estiver conectado. A solicitação passa por análise antes da exclusão. Para acesso ou correção, procure o administrador do espaço.</p>
   <p>Quando conectado, você pode baixar os dados básicos da sua conta e suas associações a espaços. O arquivo não inclui os lançamentos financeiros compartilhados.</p>
 </div>`;
 

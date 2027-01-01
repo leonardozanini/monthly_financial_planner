@@ -2,6 +2,7 @@ import {html,markup,t,uiLocale,languagePicker,initializeLanguage,bi} from './i18
 import {renderAuthScreen} from './auth-screen.js';
 import {renderWeeklyChart} from './weekly-chart.js';
 import {privacyInformation,signOutCurrentSession,downloadAccountExport} from './privacy.js';
+import {deletionRequest,deletionRequestContent} from './account-deletion.js';
 import './style.css';
 import { loadUserSpaces, preferredSpace, rememberSpace } from './spaces.js';
 import { renderMembersPage, createMembersActions } from './members.js';
@@ -422,13 +423,34 @@ function privacyModal(){
     openModal('Privacidade e dados',privacyInformation,'Fechar',()=>document.querySelector('.modal-backdrop')?.remove());
     return;
   }
-  openModal('Privacidade e dados',privacyInformation,'Baixar dados da conta',()=>{
+  openModal('Privacidade e dados',html`${privacyInformation}<button type="button" class="outline-btn deletion-link" id="open-deletion-request">${bi('Solicitar exclusão da conta','Request account deletion')}</button>`,'Baixar dados da conta',()=>{
     try{
       downloadAccountExport(state.user,state.spaces||[]);
       document.querySelector('.modal-backdrop')?.remove();
       toast('Arquivo preparado para download.');
     }catch{toast('Não foi possível preparar o arquivo.')}
   });
+  document.querySelector('#open-deletion-request').onclick=()=>openDeletionRequest();
+}
+async function openDeletionRequest(){
+  if(!supabase||state.demo||!state.user)return;
+  document.querySelector('.modal-backdrop')?.remove();
+  let result;
+  try{result=await deletionRequest(supabase,'status')}catch{toast('Não foi possível consultar a solicitação.');privacyModal();return}
+  const pending=result.status==='pending';
+  let busy=false;
+  openModal(bi('Exclusão da conta','Account deletion'),deletionRequestContent(result.status),
+    bi(pending?'Cancelar solicitação':'Enviar solicitação',pending?'Cancel request':'Submit request'),async()=>{
+      if(busy)return;
+      if(!pending&&!document.querySelector('#deletion-confirm')?.checked){toast(bi('Confirme a solicitação antes de continuar.','Confirm the request before continuing.'));return}
+      busy=true;
+      try{
+        const response=await deletionRequest(supabase,pending?'cancel':'request');
+        if(response.status!==(pending?'cancelled':'pending'))throw new Error('Unexpected status');
+        document.querySelector('.modal-backdrop')?.remove();
+        toast(bi(pending?'Solicitação cancelada.':'Solicitação enviada para análise.',pending?'Request cancelled.':'Request submitted for review.'));
+      }catch{toast(bi('Não foi possível concluir a solicitação. Tente novamente.','Could not complete the request. Please try again.'));busy=false}
+    });
 }
 function profileModal(){
   if(!supabase||state.demo){privacyModal();return}

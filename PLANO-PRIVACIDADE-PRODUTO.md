@@ -15,12 +15,14 @@ O download é limitado e não substitui o atendimento completo aos direitos do t
 
 ## Antes de convidar famílias externas em escala
 
+O fluxo de solicitação de exclusão e a revisão de titularidade estão descritos em [ACCOUNT-DELETION.md](ACCOUNT-DELETION.md). A migração precisa ser validada e aplicada antes da publicação dessa funcionalidade.
+
 1. Identificar o controlador de cada finalidade, o contato de privacidade e o responsável por atender solicitações. Avaliar a necessidade de encarregado conforme o enquadramento.
 2. Documentar dados, finalidades, bases legais, compartilhamentos, prazos e fornecedores. Separar dados necessários à conta dos dados financeiros compartilhados.
 3. Revisar contratos e transferências internacionais com Supabase e Vercel. Avaliar qualquer futuro serviço de cobrança, envio ou IA antes de integrá-lo.
 4. Finalizar o aviso de privacidade com identificação e contato do controlador, finalidades, duração, compartilhamentos e direitos.
 5. Testar com contas independentes o isolamento entre espaços e as permissões de administrador, editor e visualizador. Validar também cadastro, confirmação, recuperação e saída em Safari e outros navegadores.
-6. Definir o tratamento de pedidos de acesso, correção, portabilidade e eliminação. Para contas que fundaram espaços, decidir transferência de administração ou encerramento e o tratamento de dados compartilhados.
+6. Validar o atendimento de pedidos de acesso, correção, portabilidade e eliminação. Definir prazos e confirmar o procedimento de transferência ou encerramento de espaços.
 7. Definir retenção de dados, logs e backups. Testar restauração, acesso restrito aos backups e eliminação conforme os prazos aplicáveis.
 8. Documentar resposta a incidentes, responsáveis, avaliação de risco e comunicação à ANPD e aos titulares quando exigida.
 9. Revisar proteção contra senhas comprometidas, autenticação forte para administradores, monitoramento e processo de revisão de mudanças.

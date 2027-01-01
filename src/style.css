@@ -150,3 +150,6 @@
 @media(min-width:761px) and (max-width:950px){
   .page-heading,.heading-right{flex-wrap:wrap}
 }
+.deletion-link{margin-top:12px;min-height:44px}
+.deletion-confirm{display:flex;align-items:flex-start;gap:10px;min-height:44px;margin-top:14px;line-height:1.45}
+.deletion-confirm input{flex:0 0 20px;width:20px;height:20px;margin:0}
