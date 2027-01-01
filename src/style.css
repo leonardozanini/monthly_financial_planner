@@ -132,3 +132,21 @@
   .modal .form-grid input:not([type="checkbox"]),.modal .form-grid select,.auth-card input{font-size:16px;min-height:44px}
   .modal .modal-actions button{min-height:44px}
 }
+
+/* Keep native date inputs and checkbox rows within their grid tracks on iOS. */
+.modal .form-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.modal .form-grid>label,.modal .form-grid input,.modal .form-grid select{min-width:0;max-width:100%}
+.modal .form-grid .check-label{grid-column:1/-1;height:auto;min-height:36px;gap:10px!important;white-space:normal;line-height:1.4}
+.modal .form-grid .check-label input[type="checkbox"]{width:20px;height:20px;flex:0 0 20px;margin:0;padding:0;appearance:auto;-webkit-appearance:checkbox}
+.modal .form-grid input[type="date"]{display:block;width:100%;min-width:0;text-align:left}
+.modal .form-grid input[type="date"]::-webkit-date-and-time-value{min-width:0;text-align:left}
+@media(max-width:600px){
+  .modal .form-grid .check-label{min-height:44px;font-size:14px}
+  .modal .form-grid .due-date-field{grid-column:1/-1}
+}
+@media(max-width:359px){
+  .modal .form-grid{grid-template-columns:minmax(0,1fr)}
+}
+@media(min-width:761px) and (max-width:950px){
+  .page-heading,.heading-right{flex-wrap:wrap}
+}
