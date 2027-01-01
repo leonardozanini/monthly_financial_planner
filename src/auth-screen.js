@@ -8,7 +8,7 @@ export function renderAuthScreen({supabase,onSignedIn,onPrivacy}) {
   let mode=invite?'signup':'login';
   const app=document.querySelector('#app');
   app.innerHTML=html`<main class="auth-screen"><div class="auth-card">${languagePicker()}
-    <div class="brand"><img class="brand-mark" src="/brand/icon.svg" alt="" aria-hidden="true"><div><b>Meu Espaço</b><small>finanças da casa</small></div></div>
+    <div class="brand"><img class="brand-mark" src="/brand/icon.svg" alt="" aria-hidden="true"><div><b>Meu Espaço</b><small>Finanças compartilhadas</small></div></div>
     <div class="eyebrow" id="auth-eyebrow"></div><h1 id="auth-title"></h1><p id="auth-description"></p>
     <form id="auth-form"><label>Email<input required type="email" name="email" autocomplete="email" placeholder="voce@email.com"></label>
       <label>Senha<input required type="password" name="password" minlength="6" placeholder="Mínimo de 6 caracteres"></label>

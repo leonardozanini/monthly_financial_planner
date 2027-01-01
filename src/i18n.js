@@ -1,7 +1,7 @@
 // Interface language is local to this browser. Financial data and currency are unchanged.
 const english = {
-  'meu espaço':'My Room', 'Meu Espaço':'My Room', 'Meu espaço':'My Room',
-  'finanças da casa':'household finances', 'Espaço compartilhado':'Shared space',
+  'meu espaço':'My Finance Space', 'Meu Espaço':'My Finance Space', 'Meu espaço':'My Finance Space',
+  'Finanças compartilhadas':'Shared Finance Planner', 'Espaço compartilhado':'Shared space',
   'Visão geral':'Overview', 'Contas e despesas':'Bills and expenses', 'Receitas':'Income',
   'Análise de gastos':'Spending analysis', 'Pessoas':'People', 'Início':'Home',
   'Contas':'Bills', 'Análise':'Analysis', 'Minha conta':'My account',
@@ -254,9 +254,10 @@ export function languagePicker(){
 }
 export function initializeLanguage(){
   document.documentElement.lang=language==='en'?'en':'pt-BR';
-  document.title=language==='en'?'My Room — Financial planner':'Meu Espaço — Controle financeiro';
+  document.title=language==='en'?'My Finance Space — Shared Finance Planner':'Meu Espaço — Finanças compartilhadas';
+  document.querySelector('meta[name="description"]')?.setAttribute('content',language==='en'?'Shared Finance Planner for bills and income.':'Finanças compartilhadas para acompanhar contas e receitas.');
   document.querySelector('link[rel="manifest"]')?.setAttribute('href',language==='en'?'/manifest-en.webmanifest':'/manifest.webmanifest');
-  document.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute('content',language==='en'?'My Room':'Meu Espaço');
+  document.querySelector('meta[name="apple-mobile-web-app-title"]')?.setAttribute('content',language==='en'?'My Finance Space':'Meu Espaço');
   document.addEventListener('change',event=>{
     if(!event.target.matches('[data-ui-language]'))return;
     setLanguage(event.target.value);

@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "My Room",
-  "short_name": "My Room",
-  "description": "Personal and shared financial planning",
+  "name": "My Finance Space",
+  "short_name": "My Finance Space",
+  "description": "Shared Finance Planner",
   "lang": "en",
   "start_url": "/",
   "scope": "/",

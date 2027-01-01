@@ -1,6 +1,8 @@
 # Meu Espaço
 
-The English interface uses **My Room**. The language selector is available on
+The English interface uses **My Finance Space** with the tagline
+**Shared Finance Planner**. The Portuguese identity is **Meu Espaço** with
+**Finanças compartilhadas**. The language selector is available on
 the sign-in screen and in the app header. The choice is stored in the browser
 and does not change the currency, financial records or shared space names.
 
