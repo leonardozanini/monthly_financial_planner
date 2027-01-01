@@ -4,7 +4,7 @@ O aplicativo registra e permite cancelar solicitações. A exclusão efetiva exi
 
 ## Preparação
 
-1. Faça e valide um backup protegido. Aplique a migração `20270101211031_account_deletion_requests.sql` primeiro em homologação. Execute `security-audit/account-deletion.test.sql` somente no projeto de teste. A mensagem `ACCOUNT_DELETION_PASS_ROLLBACK` indica sucesso e desfaz os dados fictícios.
+1. Faça e valide um backup protegido. Aplique a migração `20270101220546_account_deletion_requests.sql` primeiro em homologação. Execute `security-audit/account-deletion.test.sql` somente no projeto de teste. A mensagem `ACCOUNT_DELETION_PASS_ROLLBACK` indica sucesso e desfaz os dados fictícios.
 2. Teste o pedido e o cancelamento com duas contas de teste. Confira que uma conta não consulta pedidos da outra e que sessões revogadas são recusadas.
 3. Configure um responsável e um canal de contato para atendimento de privacidade antes de oferecer o serviço a terceiros. Defina os prazos e as regras de retenção com a pessoa responsável pela privacidade.
 
