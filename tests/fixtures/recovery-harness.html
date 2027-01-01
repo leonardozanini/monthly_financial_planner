@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="pt-BR">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Teste local de recuperação</title>
+<link rel="stylesheet" href="../../src/style.css">
+<div id="app"></div>
+<script type="module">
+  import {renderAuthScreen} from '../../src/auth-screen.js';
+  import {renderPasswordRecovery} from '../../src/password-recovery.js';
+  const client={auth:{
+    resetPasswordForEmail:async()=>({error:null}),
+    updateUser:async()=>({error:null})
+  }};
+  function login(){renderAuthScreen({supabase:client,onSignedIn:()=>{}})}
+  function recovery(){renderPasswordRecovery({client,onComplete:login,onCancel:login})}
+  login();
+  const button=document.createElement('button');
+  button.textContent='Simular link válido';
+  button.onclick=recovery;
+  document.body.appendChild(button);
+</script>
+</html>

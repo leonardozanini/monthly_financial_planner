@@ -18,6 +18,12 @@ test('local logout can finish after a failed remote revocation',async()=>{
   const client={auth:{signOut:async()=>({error:new Error('offline')}),getSession:async()=>({data:{session:null}})}};
   await signOutCurrentSession(client,null,'user');
 });
+
+test('a session lookup error does not report successful logout',async()=>{
+  const error=new Error('signout failed');
+  const client={auth:{signOut:async()=>({error}),getSession:async()=>({data:null,error:new Error('lookup failed')})}};
+  await assert.rejects(signOutCurrentSession(client,null,'user'),error);
+});
 test('account export whitelists account and membership fields',()=>{
   const exported=buildAccountExport({id:'me',email:'me@example.test',access_token:'secret',user_metadata:{private:true}},[
     {space_id:'s1',role:'viewer',spaces:{name:'Casa',expenses:['private']},created_at:'today',other_users:['other']}

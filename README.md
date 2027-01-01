@@ -1,23 +1,42 @@
-# Meu Espaço — MVP de controle financeiro
+# Meu Espaço
 
-Aplicação web responsiva para acompanhar despesas, receitas e um espaço financeiro compartilhado. O projeto abre em modo demonstrativo sem credenciais do Supabase, com euro (EUR) como moeda inicial. Depois de conectar um projeto, o login passa a ser obrigatório e os dados ficam sujeitos às políticas RLS da migração.
+Aplicativo responsivo de organização financeira pessoal e compartilhada. Permite acompanhar receitas, despesas e investimentos, alternando entre planejamento mensal e fluxo de caixa.
 
-## Rodar localmente
+## Recursos
 
-Requer Node.js 20.19+ ou 22.12+.
+- Dashboard com distribuição de despesas por período e categoria.
+- Despesas pontuais e recorrentes, com ocorrências e situações individuais.
+- Receitas previstas e recebidas, com recorrência e mês de destino.
+- Ciclos financeiros semanais e visualização por mês calendário.
+- Espaços compartilhados com administradores, editores e visualizadores.
+- Autenticação Supabase, convites por link e controles de acesso no banco.
+- Exportação de dados básicos da conta e ferramentas locais de backup.
+
+## Executar localmente
+
+Use Node.js 22.13 ou superior e pnpm 11.25.0.
 
 ```bash
-npm install
-npm run dev
+pnpm install --frozen-lockfile
+pnpm test
+pnpm run dev
 ```
 
-Sem variáveis Supabase, a aplicação usa lançamentos fictícios no navegador. Não use dados reais no modo de demonstração.
+Sem as variáveis do Supabase, o aplicativo funciona em modo demonstrativo no
+navegador. Não use dados financeiros reais nesse modo.
 
-## Conectar Supabase
+## Supabase
 
-1. Habilite autenticação por email/senha e confirmação. Em Authentication > URL Configuration, defina o Site URL como `https://monthly-financial-planner.vercel.app` e adicione `https://monthly-financial-planner.vercel.app/**` e `http://localhost:5173/**` aos Redirect URLs.
-2. No SQL Editor, execute [`supabase/schema.sql`](./supabase/schema.sql).
-3. Crie a conta do fundador e confirme o email. No SQL Editor do seu projeto (não no repositório), dê o papel de administrador do sistema ao UUID dessa conta. Você pode obter o UUID sem colocar o email no código usando:
+1. Crie um projeto de teste e configure autenticação por email e senha com
+   confirmação de email. Configure Site URL e Redirect URLs para os endereços
+   utilizados.
+2. Consulte [Configuração do banco](supabase/README.md) para aplicar a base e
+   as migrações necessárias. Valide primeiro em homologação.
+3. Copie `.env.example` para `.env.local` e preencha
+   `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` com a URL e a chave
+   publicável ou anon. Nunca coloque chaves secretas ou service_role no frontend.
+4. Para conceder acesso administrativo do sistema, confirme a conta do fundador
+   e execute no SQL Editor do seu projeto, substituindo o email localmente
 
    ```sql
    insert into app_private.system_admins (user_id)
@@ -26,35 +45,35 @@ Sem variáveis Supabase, a aplicação usa lançamentos fictícios no navegador.
    on conflict do nothing;
    ```
 
-4. Crie `outputs/.env.local` copiando [`outputs/.env.example`](./.env.example). Preencha a URL do projeto e a chave publicável (ou a chave `anon` legada). Nunca use `service_role` ou secret key no navegador.
-5. Rode `npm run dev`, entre com a conta marcada como admin e crie o primeiro espaço.
-6. No painel Pessoas, um admin registra o email convidado e o papel. A pessoa aceita automaticamente ao entrar com aquele email confirmado. Configure SMTP no Supabase para entregar a mensagem; sem SMTP, compartilhe o endereço do app manualmente.
+5. Entre com a conta autorizada e crie um espaço. Em Pessoas, registre o convite
+   e copie a mensagem para compartilhar com o convidado. O envio é manual.
 
-## Publicar na Vercel
+## Build e Vercel
 
-Importe o repositório, defina o diretório do projeto como `outputs` (se necessário), use `npm run build` e `dist` como diretório de saída. Cadastre `VITE_SUPABASE_URL` e `VITE_SUPABASE_ANON_KEY` nas variáveis do projeto para Preview e Production. Em Supabase Auth > URL Configuration, configure a URL de produção e os redirects locais/de preview que usar. A chave publicável é intencionalmente acessível pelo navegador; a segurança dos registros vem das políticas RLS.
+```bash
+pnpm test
+pnpm run build
+pnpm run preview
+```
 
-## O que já está no MVP
+Importe o repositório na Vercel e configure Node.js 24, instalação
+`pnpm install --frozen-lockfile`, build `pnpm run build` e saída `dist`.
+Cadastre as duas variáveis públicas do Supabase nos ambientes desejados.
+Configure os redirects correspondentes no Supabase Auth.
 
-- Painel responsivo com resumo, receitas recebidas, despesas, categorias, contas a vencer e navegação mensal.
-- Gasto pontual rápido, contas recorrentes como metadado, receitas previstas/recebidas, filtros do mês, marcação local de pago/recebido e estimativa semanal ancorada no dia de recebimento.
-- Preferências de valor mínimo salarial, frequência, dia e moeda.
-- Sugestões descritivas sobre despesas marcadas como não essenciais, com explicação do conjunto de dados considerado.
-- Login/cadastro Supabase, bootstrap administrativo configurado no SQL Editor sem email pessoal no código e migração SQL com RLS para separar espaços e restringir leitura/escrita por papel.
-- Layout pensado para Safari e telas estreitas, com área segura inferior para a navegação no iPhone.
+## Segurança e operação
 
-## Ainda precisa de configuração ou trabalho complementar
+O isolamento dos espaços depende das políticas RLS e das migrações aplicadas.
+Os testes JavaScript não substituem a validação de RLS em um projeto de
+homologação. Consulte [Privacidade](PRIVACIDADE-LGPD.md) e
+[Backup e recuperação](scripts/BACKUP.md). Backups contêm dados privados e
+devem ficar fora do Git.
 
-- O modo conectado grava novas despesas e receitas, lê dados do espaço e registra/aceita convites com papel. O catálogo visual de membros, mudança de papel e remoção ainda são demonstração/local. O envio da mensagem de convite depende de SMTP ou Edge Function.
-- Recorrências aparecem como frequência cadastrada; o app não cria lançamentos futuros automaticamente.
-- Lembretes são contadores internos no app, sem push Safari, email ou SMS.
-- Calendário semanal usa blocos de 7 dias com âncora no dia configurado e simplifica a divisão do primeiro/último bloco. Semanas reais, quinzenas, feriados e meses com regras específicas precisam de definição.
-- O painel global do fundador não consulta nem administra usuários de todos os espaços. Isso requer rotas/Edge Functions de servidor e uma chave secreta protegida.
-- A demonstração começa sem receitas ou despesas fictícias e guarda lançamentos apenas neste navegador; para compartilhar e sincronizar com segurança, conecte o Supabase.
+Lembretes são internos ao aplicativo. Notificações push e envio automático de
+convites dependem de serviços adicionais. A exclusão de dados e outras
+solicitações de privacidade podem exigir atendimento manual.
 
-## Decisões de produto registradas
+## Decisões de produto
 
-Confira [`PROPOSTA.md`](./PROPOSTA.md) para modelo, acesso, fluxo e decisões sobre calendário, recorrência, notificações e análise.
-
-
-
+Veja [Proposta](PROPOSTA.md), [Planejamento](PLANEJAMENTO.md) e
+[Plano de privacidade](PLANO-PRIVACIDADE-PRODUTO.md) para decisões e pendências.
