@@ -25,6 +25,11 @@ export function dashboardIncome(rows, month, view) {
     ? (row.status === 'received' ? receiptDate(row) : row.expected_date)?.startsWith(month)
     : allocationMonth(row) === month);
 }
+export function dashboardBalances(rows, expensesTotal) {
+  const received=rows.filter(row=>row.status==='received').reduce((sum,row)=>sum+(Number(row.received_amount)||0),0);
+  const pending=rows.filter(row=>row.status!=='received').reduce((sum,row)=>sum+(Number(row.expected_amount)||0),0);
+  return {received,pending,plannedBalance:received-expensesTotal,projectedBalance:received+pending-expensesTotal};
+}
 export function sortIncomeByDate(rows, dateOf = row => row.expected_date) {
   return [...rows].sort((a,b) => {
     const first=dateOf(a)||'9999-12-31', second=dateOf(b)||'9999-12-31';
