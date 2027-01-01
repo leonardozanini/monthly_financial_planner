@@ -153,3 +153,10 @@
 .deletion-link{margin-top:12px;min-height:44px}
 .deletion-confirm{display:flex;align-items:flex-start;gap:10px;min-height:44px;margin-top:14px;line-height:1.45}
 .deletion-confirm input{flex:0 0 20px;width:20px;height:20px;margin:0}
+.guided-backdrop .modal{max-height:85vh;max-height:85dvh;overflow:auto;overscroll-behavior:contain}
+.guided-deletion{display:grid;gap:12px;overflow-wrap:anywhere}
+.guide-card{display:grid;gap:10px;padding:14px;border:1px solid #dce5da;border-radius:12px;background:#f8faf6}
+.guide-card h3,.guided-deletion p{margin:0}
+.guide-card label{display:grid;gap:6px;min-width:0}
+.guide-card input,.guide-card select{width:100%;min-width:0;min-height:44px;border:1px solid #dce5da;border-radius:8px;padding:8px;background:white;font-size:16px}
+.guided-deletion button,.guided-backdrop .modal-actions button{min-height:44px}

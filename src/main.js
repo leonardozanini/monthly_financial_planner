@@ -2,7 +2,8 @@ import {html,markup,t,uiLocale,languagePicker,initializeLanguage,bi} from './i18
 import {renderAuthScreen} from './auth-screen.js';
 import {renderWeeklyChart} from './weekly-chart.js';
 import {privacyInformation,signOutCurrentSession,downloadAccountExport} from './privacy.js';
-import {deletionRequest,deletionRequestContent} from './account-deletion.js';
+import {deletionRequest} from './account-deletion.js';
+import {guidedDeletion,guidedDeletionContent} from './guided-deletion.js';
 import './style.css';
 import { loadUserSpaces, preferredSpace, rememberSpace } from './spaces.js';
 import { renderMembersPage, createMembersActions } from './members.js';
@@ -125,8 +126,10 @@ function syncReminderIndicator(){
   const trigger=document.querySelector('[data-action="notifications"]');
   if(!trigger||accessSuspended)return;
   const rows=currentReminders(),badge=trigger.querySelector('.reminder-badge');
-  badge.hidden=!rows.length;badge.textContent=rows.length>99?'99+':String(rows.length);
-  trigger.setAttribute('aria-label',bi(`Notificações de vencimento, ${rows.length} contas`,`Due date notifications, ${rows.length} bills`));
+  const count=rows.length+(guidedNoticeUser===state.user?.id?guidedNoticeCount:0);
+  badge.hidden=!count;badge.textContent=count>99?'99+':String(count);
+  trigger.setAttribute('aria-label',bi(`Notificações, ${count} avisos`,`Notifications, ${count} notices`));
+  void refreshGuidedNoticeCount();
   const checkpoints=rows.filter(row=>row.daysUntil===3||row.daysUntil===1);
   if(!checkpoints.length||document.visibilityState==='hidden')return;
   const key=reminderNoticeKey(state.user?.id,state.spaceId);
@@ -154,6 +157,10 @@ async function showReminders(){
   openModal('Lembretes de vencimento',body,'Fechar',()=>close());
   const backdrop=document.querySelector('.modal-backdrop:last-of-type');
   function close(){backdrop.remove();trigger?.focus()}
+  if(supabase&&state.user&&!state.demo){
+    backdrop.querySelector('.modal-actions').insertAdjacentHTML('beforebegin',html`<button type="button" class="outline-btn deletion-link" id="open-guided-notices">${bi('Titularidade e avisos','Ownership and notices')}</button>`);
+    backdrop.querySelector('#open-guided-notices').onclick=()=>{close();void openGuidedDeletion()};
+  }
   backdrop.classList.add('reminder-backdrop');
   backdrop.querySelector('.modal-actions .outline-btn')?.remove();
   backdrop.querySelectorAll('[data-action="close-modal"]').forEach(button=>button.onclick=close);
@@ -277,7 +284,7 @@ async function setExpenseStatus(id,status,paidDate=null){
   const expense=state.expenses.find(row=>row.id===expenseId);
   if(!expense)return;
   const resolved=occurrenceDate?resolveExpenseOccurrence(expense,occurrenceDate,state.occurrenceStatuses,state.expenseRevisions):null;
-  const payload=occurrenceDate?occurrencePayload(expense,occurrenceDate,status,status==='paid'?{...expenseFields(resolved),paid_date:paidDate}:{paid_date:null}):null;
+  const payload=occurrenceDate?occurrencePayload(expense,occurrenceDate,status,{...expenseFields(resolved),paid_date:status==='paid'?paidDate:null}):null;
   savingExpenseStatuses.add(id);
   try{
     if(supabase&&!state.demo){
@@ -368,10 +375,16 @@ async function saveExpenseEdit(row,source){
         if(resolved.status!=='paid')return null;
         return occurrencePayload(source,date,'paid',{...expenseFields(resolved),paid_date:resolved.paid_date||null,due_date_override:resolved.due_date===date?null:resolved.due_date});
       }).filter(Boolean);
-      if(snapshots.length&&supabase&&!state.demo)await remote(supabase.from('expense_occurrences').upsert(snapshots,{onConflict:'expense_id,occurrence_date'}));
+      let revision={expense_id:source.id,effective_date:row.scheduledDate,updated_at:new Date().toISOString(),...fields};
+      if(supabase&&!state.demo)revision=await remote(supabase.rpc('save_expense_future',{
+        p_expense:source.id,p_effective:row.scheduledDate,p_description:fields.description,p_amount:fields.amount,
+        p_category:fields.category,p_essential:fields.essential,p_reminder:fields.reminder
+      }));
       for(const record of snapshots)state.occurrenceStatuses[`${source.id}:${record.occurrence_date}`]=record;
-      const revision={expense_id:source.id,effective_date:row.scheduledDate,updated_at:new Date().toISOString(),...fields};
-      if(supabase&&!state.demo)await remote(supabase.from('expense_revisions').upsert(revision,{onConflict:'expense_id,effective_date'}).select('expense_id').single());
+      for(const [key,record] of Object.entries(state.occurrenceStatuses)){
+        if(!key.startsWith(source.id+':')||key.slice(source.id.length+1)<row.scheduledDate||!record||typeof record!=='object'||record.status==='paid')continue;
+        state.occurrenceStatuses[key]={...record,description:null,amount:null,category:null,essential:null,reminder:null,updated_at:revision.updated_at};
+      }
       const revisions=state.expenseRevisions[source.id]||[];
       state.expenseRevisions[source.id]=[...revisions.filter(r=>r.effective_date!==row.scheduledDate),revision];
     }
@@ -423,34 +436,65 @@ function privacyModal(){
     openModal('Privacidade e dados',privacyInformation,'Fechar',()=>document.querySelector('.modal-backdrop')?.remove());
     return;
   }
-  openModal('Privacidade e dados',html`${privacyInformation}<button type="button" class="outline-btn deletion-link" id="open-deletion-request">${bi('Solicitar exclusão da conta','Request account deletion')}</button>`,'Baixar dados da conta',()=>{
+  openModal('Privacidade e dados',html`${privacyInformation}<button type="button" class="outline-btn deletion-link" id="open-deletion-request">${bi('Exclusão e titularidade','Deletion and ownership')}</button>`,'Baixar dados da conta',()=>{
     try{
       downloadAccountExport(state.user,state.spaces||[]);
       document.querySelector('.modal-backdrop')?.remove();
       toast('Arquivo preparado para download.');
     }catch{toast('Não foi possível preparar o arquivo.')}
   });
-  document.querySelector('#open-deletion-request').onclick=()=>openDeletionRequest();
+  document.querySelector('#open-deletion-request').onclick=()=>openGuidedDeletion();
 }
-async function openDeletionRequest(){
+let guidedNoticeCount=0,guidedNoticeUser=null,guidedNoticeAt=0,guidedNoticeBusy=false;
+async function refreshGuidedNoticeCount(force=false){
+  const user=state.user?.id;
+  if(!supabase||state.demo||!user||guidedNoticeBusy)return;
+  if(!force&&guidedNoticeUser===user&&Date.now()-guidedNoticeAt<60000)return;
+  guidedNoticeBusy=true;
+  try{
+    const result=await guidedDeletion(supabase,'notice_count');
+    if(state.user?.id===user){guidedNoticeUser=user;guidedNoticeCount=result.count;guidedNoticeAt=Date.now();syncReminderIndicator()}
+  }catch{}finally{guidedNoticeBusy=false}
+}
+async function openGuidedDeletion(){
   if(!supabase||state.demo||!state.user)return;
   document.querySelector('.modal-backdrop')?.remove();
-  let result;
-  try{result=await deletionRequest(supabase,'status')}catch{toast('Não foi possível consultar a solicitação.');privacyModal();return}
-  const pending=result.status==='pending';
+  const user=state.user.id;
+  try{
+    const data=await guidedDeletion(supabase);
+    if(state.user?.id===user&&!document.querySelector('.modal-backdrop'))showGuidedDeletion(data);
+  }catch{toast(bi('Não foi possível consultar a titularidade.','Could not load ownership information.'))}
+}
+function showGuidedDeletion(data){
+  document.querySelector('.modal-backdrop')?.remove();
+  openModal(bi('Exclusão e titularidade','Deletion and ownership'),guidedDeletionContent(data,esc),bi('Fechar','Close'),()=>{});
+  const backdrop=document.querySelector('.modal-backdrop:last-of-type');
+  backdrop.classList.add('guided-backdrop');
+  backdrop.querySelector('.modal-actions [data-action="modal-save"]')?.remove();
   let busy=false;
-  openModal(bi('Exclusão da conta','Account deletion'),deletionRequestContent(result.status),
-    bi(pending?'Cancelar solicitação':'Enviar solicitação',pending?'Cancel request':'Submit request'),async()=>{
-      if(busy)return;
-      if(!pending&&!document.querySelector('#deletion-confirm')?.checked){toast(bi('Confirme a solicitação antes de continuar.','Confirm the request before continuing.'));return}
-      busy=true;
-      try{
-        const response=await deletionRequest(supabase,pending?'cancel':'request');
-        if(response.status!==(pending?'cancelled':'pending'))throw new Error('Unexpected status');
-        document.querySelector('.modal-backdrop')?.remove();
-        toast(bi(pending?'Solicitação cancelada.':'Solicitação enviada para análise.',pending?'Request cancelled.':'Request submitted for review.'));
-      }catch{toast(bi('Não foi possível concluir a solicitação. Tente novamente.','Could not complete the request. Please try again.'));busy=false}
-    });
+  backdrop.querySelectorAll('[data-guide-action]').forEach(button=>button.onclick=async()=>{
+    if(busy)return;
+    const action=button.dataset.guideAction,space=button.dataset.space||null,card=button.closest('.guide-card');
+    const target=card?.querySelector('[data-guide-target]')?.value||null;
+    const confirmation=card?.querySelector('[data-guide-confirm]')?.value||null;
+    if(action==='offer'&&!target){toast(bi('Selecione um sucessor.','Select a successor.'));return}
+    if(action==='start'&&!window.confirm(bi('Iniciar o pedido de exclusão da conta?','Start an account deletion request?')))return;
+    if(action==='cancel_request'&&!window.confirm(bi('Cancelar o pedido? Transferências já aceitas permanecem válidas.','Cancel the request? Accepted transfers remain in effect.')))return;
+    if(action==='request_close'&&!window.confirm(bi('Os membros serão avisados. A aprovação administrativa poderá excluir todos os dados deste espaço. Continuar?','Members will be notified. Administrative approval can delete all data in this space. Continue?')))return;
+    if(action==='accept'&&!window.confirm(bi('Aceitar a titularidade e tornar-se administrador deste espaço?','Accept ownership and become administrator of this space?')))return;
+    if(action==='approve_close'&&(!confirmation||!window.confirm(bi('Excluir definitivamente este espaço e seus lançamentos?','Permanently delete this space and its entries?'))))return;
+    busy=true;backdrop.querySelectorAll('button').forEach(b=>b.disabled=true);
+    try{
+      let next;
+      if(action==='start'||action==='cancel_request'){
+        await deletionRequest(supabase,action==='start'?'request':'cancel');
+        next=await guidedDeletion(supabase);
+      }else next=await guidedDeletion(supabase,action,space,target,confirmation);
+      if(action==='accept'||action==='approve_close'){location.reload();return}
+      if(backdrop.isConnected)showGuidedDeletion(next);
+      void refreshGuidedNoticeCount(true);
+    }catch{toast(bi('Não foi possível concluir. Confira os dados e tente novamente.','Could not complete the action. Check the details and try again.'));busy=false;backdrop.querySelectorAll('button').forEach(b=>b.disabled=false)}
+  });
 }
 function profileModal(){
   if(!supabase||state.demo){privacyModal();return}
