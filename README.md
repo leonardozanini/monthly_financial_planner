@@ -1,5 +1,17 @@
 # Meu Espaço
 
+The English interface uses **My Room**. The language selector is available on
+the sign-in screen and in the app header. The choice is stored in the browser
+and does not change the currency, financial records or shared space names.
+
+The same green and gold mark is used for the site, favicon and installed web
+app. Safari uses the Apple touch icon when adding the site to the Home Screen.
+The web app manifests and icons live in `public/`. Existing Home Screen icons
+may require removing and adding the web app again to refresh.
+
+The English name has not undergone trademark clearance. Check availability
+before commercial distribution.
+
 Aplicativo responsivo de organização financeira pessoal e compartilhada. Permite acompanhar receitas, despesas e investimentos, alternando entre planejamento mensal e fluxo de caixa.
 
 ## Recursos

@@ -1,3 +1,4 @@
+import {html,markup,t,languagePicker} from './i18n.js';
 import {passwordRequirements} from './password-policy.js';
 
 export async function requestPasswordRecovery(client,email,origin){
@@ -25,8 +26,8 @@ export function recoveryMarker(value){
 
 export function renderPasswordRecovery({client,onComplete,onCancel}){
   const app=document.querySelector('#app');
-  app.innerHTML=`<main class="auth-screen"><div class="auth-card">
-    <div class="brand"><div class="brand-mark">m<span>.</span></div><b>meu espaço</b></div>
+  app.innerHTML=html`<main class="auth-screen"><div class="auth-card">${languagePicker()}
+    <div class="brand"><img class="brand-mark" src="/brand/icon.svg" alt="" aria-hidden="true"><b>Meu Espaço</b></div>
     <div class="eyebrow">ACESSO SEGURO</div><h1>Defina uma nova senha</h1>
     <p>Escolha uma senha para sua conta.</p>
     <form id="recovery-form">
@@ -41,7 +42,7 @@ export function renderPasswordRecovery({client,onComplete,onCancel}){
   const feedback=document.querySelector('#recovery-feedback'),submit=form.querySelector('button[type="submit"]');
   const showRules=()=>rules.replaceChildren(...passwordRequirements(form.elements.password.value).map(rule=>{
     const item=document.createElement('li');
-    item.textContent=(rule.met?'✓ ':'○ ')+rule.label;
+    item.textContent=(rule.met?'✓ ':'○ ')+t(rule.label);
     return item;
   }));
   form.elements.password.addEventListener('input',showRules);
@@ -51,9 +52,9 @@ export function renderPasswordRecovery({client,onComplete,onCancel}){
     event.preventDefault();submit.disabled=true;
     try{
       const error=await saveRecoveredPassword(client,form.elements.password.value,form.elements.confirmation.value);
-      if(error){feedback.textContent=error;return}
+      if(error){feedback.textContent=t(error);return}
       form.reset();await onComplete();
-    }catch{feedback.textContent='Verifique sua conexão e tente novamente.'}
+    }catch{feedback.textContent=t('Verifique sua conexão e tente novamente.')}
     finally{submit.disabled=false}
   };
 }

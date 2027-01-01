@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 import { expenseStatusLabels } from '../src/expense-recurrence.js';
+import {html,markup,t,uiLocale} from '../src/i18n.js';
 
 const main=readFileSync(new URL('../src/main.js',import.meta.url),'utf8');
 const billStart=main.indexOf('function billRow(');
@@ -13,7 +14,7 @@ assert.match(main,/import\s*\{[^}]*\bexpenseStatusLabels\b[^}]*\}\s*from\s*['"]\
 
 function renderExpenses(view,rows) {
   const context={
-    state:{expenseView:view,role:'admin'},expenseStatusLabels,
+    state:{expenseView:view,role:'admin'},expenseStatusLabels,html,markup,t,uiLocale,
     esc:String,money:n=>'€ '+n,total:items=>items.reduce((sum,row)=>sum+row.amount,0),
     monthRows:()=>rows,calendarRows:()=>rows,weekWindows:()=>[{n:1,start:new Date(2027,0,1),end:new Date(2027,0,7)}],
     weekNo:()=>1,weekRangeLabel:()=> '01–07 jan',chartBars:()=>'',selectMonth:()=> '',
