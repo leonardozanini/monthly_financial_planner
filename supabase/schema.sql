@@ -364,6 +364,7 @@ begin
 end;
 $$;
 revoke all on function app_private.protect_space_creator() from public,anon,authenticated;
+drop trigger if exists protect_space_creator_membership on public.space_members;
 create trigger protect_space_creator_membership before update or delete on public.space_members
   for each row execute function app_private.protect_space_creator();
 
@@ -377,9 +378,11 @@ begin
 end;
 $$;
 revoke all on function app_private.protect_space_owner_id() from public,anon,authenticated;
+drop trigger if exists protect_space_owner_id on public.spaces;
 create trigger protect_space_owner_id before update on public.spaces
   for each row execute function app_private.protect_space_owner_id();
 
+drop policy if exists invites_admin_update on public.space_invites;
 create policy invites_admin_update on public.space_invites for update to authenticated
   using (app_private.has_space_role(space_id,array['admin']))
   with check (app_private.has_space_role(space_id,array['admin']) and role in ('editor','viewer'));
@@ -396,6 +399,7 @@ $$;
 revoke all on function app_private.can_accept_space_invite(uuid,text) from public,anon,authenticated;
 grant execute on function app_private.can_accept_space_invite(uuid,text) to authenticated;
 drop policy members_admin_add on public.space_members;
+drop policy if exists members_admin_add on public.space_members;
 create policy members_admin_add on public.space_members for insert to authenticated with check (
   (user_id=(select auth.uid()) and role='admin' and exists (
     select 1 from public.spaces s where s.id=space_id and s.created_by=(select auth.uid())
