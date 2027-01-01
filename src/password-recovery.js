@@ -27,7 +27,7 @@ export function recoveryMarker(value){
 export function renderPasswordRecovery({client,onComplete,onCancel}){
   const app=document.querySelector('#app');
   app.innerHTML=html`<main class="auth-screen"><div class="auth-card">${languagePicker()}
-    <div class="brand"><img class="brand-mark" src="/brand/icon.svg" alt="" aria-hidden="true"><b>Meu Espaço</b></div>
+    <div class="brand"><img class="brand-mark" src="/brand/icon.svg" alt="" aria-hidden="true"><div><b>Meu Espaço</b><small>Finanças compartilhadas</small></div></div>
     <div class="eyebrow">ACESSO SEGURO</div><h1>Defina uma nova senha</h1>
     <p>Escolha uma senha para sua conta.</p>
     <form id="recovery-form">
