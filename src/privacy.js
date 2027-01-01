@@ -1,6 +1,7 @@
+import {html,markup,t} from './i18n.js';
 import {missingSession} from './session-recovery.js';
 
-export const privacyInformation = `<div class="privacy-information">
+export const privacyInformation = html`<div class="privacy-information">
   <p>O aplicativo usa seu email para identificar a conta e controlar o acesso aos espaços. A senha é gerenciada pelo Supabase Auth.</p>
   <p>Os lançamentos financeiros, configurações e permissões são compartilhados com os membros autorizados do mesmo espaço. Convites incluem o email convidado e podem ser copiados para envio fora do aplicativo.</p>
   <p>O Supabase fornece autenticação e banco de dados. A Vercel hospeda o aplicativo.</p>

@@ -1,16 +1,17 @@
+import {html,markup,t} from './i18n.js';
 import { frequencyValue } from './income-recurrence.js';
 import { nextMonth } from './planning.js';
 
 const labels={once:'Pontual',weekly:'Semanal — a cada 7 dias',four_weekly:'A cada 4 semanas — 28 dias',monthly:'Mensal',annual:'Anual'};
 export function frequencyLabel(row) {
-  return labels[frequencyValue(row)]||labels.once;
+  return t(labels[frequencyValue(row)]||labels.once);
 }
 export function incomeFrequencyFields(income) {
   if(income?.recurrenceParentId){
-    return `<p class="modal-hint full">Previsão individual · ${frequencyLabel(income)}. Alterações aqui afetam somente este pagamento.</p>`;
+    return html`<p class="modal-hint full">Previsão individual · ${frequencyLabel(income)}. Alterações aqui afetam somente este pagamento.</p>`;
   }
   const selected=frequencyValue(income);
-  return `<label>Frequência<select name="frequency">${Object.entries(labels).map(([v,label])=>`<option value="${v}" ${v===selected?'selected':''}>${label}</option>`).join('')}</select></label>
+  return html`<label>Frequência<select name="frequency">${Object.entries(labels).map(([v,label])=>html`<option value="${v}" ${v===selected?'selected':''}>${t(label)}</option>`).join('')}</select></label>
     <label data-frequency-end>Última data prevista (opcional)<input type="date" name="recurrence_end_date" value="${income?.recurrence_end_date||''}"></label>`;
 }
 export function bindIncomeFrequency(form,isNew) {

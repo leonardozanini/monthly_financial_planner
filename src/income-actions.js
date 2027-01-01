@@ -1,3 +1,4 @@
+import {html,markup,t} from './i18n.js';
 import { frequencyFields, incomeOverrideFields } from './income-recurrence.js';
 import { frequencyLabel } from './income-ui.js';
 
@@ -80,7 +81,7 @@ export function createIncomeActions(ctx) {
     const state=getState(), source=state.income.find(row=>row.id===id);
     if(!source||state.role==='viewer')return;
     const amount=(Number(source.recurrence_amount??source.expected_amount)/100).toFixed(2).replace('.',',');
-    openModal('Configurar série de receitas',`<form id="income-series-form" class="form-grid">
+    openModal('Configurar série de receitas',html`<form id="income-series-form" class="form-grid">
       <label class="full">Fonte de renda<input required maxlength="160" name="source" value="${esc(source.source)}"></label>
       <label>Valor previsto padrão<input required name="amount" inputmode="decimal" value="${amount}"></label>
       <label>Última data prevista<input type="date" name="end" min="${source.expected_date}" value="${source.recurrence_end_date||''}"></label>
