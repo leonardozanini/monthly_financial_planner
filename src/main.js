@@ -189,6 +189,12 @@ function chartBars(){
 }
 function categoryChart(){const rows=monthRows(), cats=[...new Set(rows.map(x=>x.category))].map(c=>({name:c,value:total(rows.filter(x=>x.category===c))})).sort((a,b)=>b.value-a.value);const colors=['#708c69','#e2a35a','#6f8796','#c98974','#a49bc3','#d1c5a5'];return html`<div class="category-list">${cats.slice(0,5).map((c,i)=>html`<div class="category-line"><span class="cat-dot" style="background:${colors[i]} "></span><span>${esc(t(c.name))}</span><b>${money(c.value)}</b><div class="cat-track"><i style="width:${Math.max(5,c.value/Math.max(1,total(rows))*100)}%;background:${colors[i]}"></i></div></div>`).join('')}</div>`}
 function dashboard(){return renderPlanningDashboard({state,money,esc,selectMonth,calendarRows,monthName,currentDate,total,billRow,incomeRows:incomeMonthRows()})}
+document.addEventListener('click',event=>{
+  if(!event.target.closest('[data-balance-projection]'))return;
+  state.includeExpectedIncome=!state.includeExpectedIncome;
+  render();
+  document.querySelector('[data-balance-projection]')?.focus();
+});
 function billRow(x){
   const d=new Date(x.due_date+'T12:00:00'),day=String(d.getDate()).padStart(2,'0'),mon=new Intl.DateTimeFormat(uiLocale(),{month:'short'}).format(d).replace('.','');
   const status=expenseStatusLabels[x.status]?x.status:'pending';

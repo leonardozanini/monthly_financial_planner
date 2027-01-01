@@ -53,6 +53,8 @@ const english = {
   'Datas antigas sem confirmação usam a data prevista ou o vencimento. Edite para informar a data real.':'Older entries without confirmation use the expected or due date. Edit to enter the actual date.',
   'Receitas sem destino usam provisoriamente o mês do recebimento ou da previsão.':'Income without a destination temporarily uses the receipt or expected month.',
   'Saldo do fluxo':'Cash flow balance', 'Saldo planejado':'Planned balance',
+  'Saldo projetado':'Projected balance', 'Incluir receitas a receber':'Include expected income',
+  'Recebido e a receber destinados ao mês menos despesas do mês':'Received and expected income allocated to the month minus monthly expenses',
   'Entradas menos saídas pagas':'Inflows minus paid outflows',
   'Recebido destinado ao mês menos despesas do mês':'Income allocated to the month minus monthly expenses',
   'Receitas recebidas':'Income received', 'Despesas pagas':'Paid expenses', 'Despesas do mês':'Monthly expenses',

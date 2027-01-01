@@ -1,5 +1,5 @@
 import {html,markup,t,uiLocale} from './i18n.js';
-import { localDate, nextMonth, receiptDate, allocationMonth, dashboardIncome, cashExpenses, sortIncomeByDate, isInvestment } from './planning.js';
+import { localDate, nextMonth, receiptDate, allocationMonth, dashboardIncome, dashboardBalances, cashExpenses, sortIncomeByDate, isInvestment } from './planning.js';
 import { renderDistributionChart } from './distribution-chart.js';
 
 const categoryColors = {
@@ -72,8 +72,9 @@ export function renderPlanningDashboard(ctx) {
   const ir=sortIncomeByDate(dashboardIncome(incomeRows,state.month,cash?'cash':'plan'),r=>r.status==='received'?receiptDate(r):r.expected_date);
   const calendar=calendarRows();
   const er=cash?cashExpenses(state.expenses,state.occurrenceStatuses,state.expenseRevisions,calendar,state.month):calendar;
-  const received=total(ir.filter(r=>r.status==='received'),'received_amount');
-  const planned=total(ir,'expected_amount'), spent=total(er), essential=total(er.filter(r=>r.essential&&!isInvestment(r)));
+  const spent=total(er), balances=dashboardBalances(ir,spent), received=balances.received;
+  const projected=!cash&&state.includeExpectedIncome===true;
+  const planned=total(ir,'expected_amount'), essential=total(er.filter(r=>r.essential&&!isInvestment(r)));
   const investments=er.filter(isInvestment);
   const nonEssential=total(er.filter(r=>!r.essential&&!isInvestment(r)));
   const reserves=incomeRows.filter(r=>r.allocation_type==='reserve' && r.status==='received' && receiptDate(r)?.startsWith(state.month));
@@ -93,7 +94,8 @@ export function renderPlanningDashboard(ctx) {
     ${estimated?t(' Datas antigas sem confirmação usam a data prevista ou o vencimento. Edite para informar a data real.'):''}
     ${fallback?t(' Receitas sem destino usam provisoriamente o mês do recebimento ou da previsão.'):''}</p>
     <section class="metric-grid">
-      <article class="metric-card balance-card"><div class="metric-head"><span>${cash?t('Saldo do fluxo'):t('Saldo planejado')}</span><span class="metric-symbol">↗</span></div><div class="metric-value">${money(received-spent)}</div><div class="metric-foot">${cash?t('Entradas menos saídas pagas'):t('Recebido destinado ao mês menos despesas do mês')}</div></article>
+      <article class="metric-card balance-card"><div class="metric-head"><span>${cash?t('Saldo do fluxo'):projected?t('Saldo projetado'):t('Saldo planejado')}</span><span class="metric-symbol">↗</span></div><div class="metric-value">${money(projected?balances.projectedBalance:balances.plannedBalance)}</div><div class="metric-foot">${cash?t('Entradas menos saídas pagas'):projected?t('Recebido e a receber destinados ao mês menos despesas do mês'):t('Recebido destinado ao mês menos despesas do mês')}</div>
+      ${!cash?html`<button type="button" class="balance-projection-toggle" role="switch" aria-checked="${projected}" data-balance-projection><span class="balance-toggle-track" aria-hidden="true"></span><span>${t('Incluir receitas a receber')}</span></button>`:''}</article>
       <article class="metric-card"><div class="metric-head"><span>Receitas recebidas</span><span class="metric-symbol green">↗</span></div><div class="metric-value">${money(received)}</div><div class="metric-foot">Previsão ${money(planned)}</div></article>
       <article class="metric-card"><div class="metric-head"><span>${cash?t('Despesas pagas'):t('Despesas do mês')}</span><span class="metric-symbol orange">↘</span></div><div class="metric-value">${money(spent)}</div><div class="metric-foot">${er.length} lançamentos</div></article>
     </section>
