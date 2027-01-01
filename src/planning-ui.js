@@ -1,5 +1,5 @@
 import {html,markup,t,uiLocale} from './i18n.js';
-import { localDate, nextMonth, receiptDate, allocationMonth, dashboardIncome, dashboardBalances, cashExpenses, sortIncomeByDate, isInvestment } from './planning.js';
+import { localDate, nextMonth, receiptDate, allocationMonth, dashboardIncome, dashboardBalances, cashExpenses, sortIncomeByDate, isInvestment, investmentProgress } from './planning.js';
 import { renderDistributionChart } from './distribution-chart.js';
 
 const categoryColors = {
@@ -76,6 +76,7 @@ export function renderPlanningDashboard(ctx) {
   const projected=!cash&&state.includeExpectedIncome===true;
   const planned=total(ir,'expected_amount'), essential=total(er.filter(r=>r.essential&&!isInvestment(r)));
   const investments=er.filter(isInvestment);
+  const investmentGoal=investmentProgress(investments);
   const nonEssential=total(er.filter(r=>!r.essential&&!isInvestment(r)));
   const reserves=incomeRows.filter(r=>r.allocation_type==='reserve' && r.status==='received' && receiptDate(r)?.startsWith(state.month));
   const estimated=(cash && (ir.some(r=>r.status==='received'&&!r.received_date)||er.some(r=>!r.paid_date)));
@@ -105,7 +106,12 @@ export function renderPlanningDashboard(ctx) {
       <div class="category-list">${cats.map(c=>html`<div class="category-line"><span class="cat-dot" style="background:${categoryColor(c.name)}"></span><span>${esc(t(c.name))}</span><b>${money(c.value)}</b><div class="cat-track"><i style="width:${c.value/Math.max(spent,1)*100}%;background:${categoryColor(c.name)}"></i></div></div>`).join('')||markup('<div class="empty">Sem despesas neste período.</div>')}</div>
       <div class="panel-bottom-note"><span>Essenciais</span><b>${money(essential)}</b><span>Não essenciais</span><b>${money(nonEssential)}</b><span>Investimentos</span><b>${money(total(investments))}</b></div>
     </article></section>
-    ${investments.length?html`<section class="panel planning-receipts"><div class="panel-head"><div><h2>Investimentos</h2><p>Valores destinados a investir neste período</p></div><b>${money(total(investments))}</b></div>
+    ${investments.length?html`<section class="panel planning-receipts"><div class="panel-head investment-panel-head"><div><h2>Investimentos</h2><p>Valores destinados a investir neste período</p></div>
+      ${cash?html`<b>${money(total(investments))}</b>`:html`<div class="investment-progress">
+        <div class="investment-progress-values"><b>${money(investmentGoal.paid)} / ${money(investmentGoal.provisioned)}</b><span>${Math.round(investmentGoal.percent)}%</span></div>
+        <progress max="100" value="${investmentGoal.percent}" aria-label="Progresso dos investimentos"></progress>
+        <small>${t('Pago / provisionado')}</small>
+      </div>`}</div>
       ${investments.map(r=>html`<div class="planning-receipt"><div><b>${esc(r.description)}</b><small>${esc(cash?(r.paid_date||r.due_date):r.due_date)}</small></div><b>${money(r.amount)}</b></div>`).join('')}
       <p class="modal-hint">O total já está incluído nas saídas do período.</p></section>`:''}
     <section class="panel planning-receipts"><div class="panel-head"><div><h2>Receitas deste período</h2><p>Um lançamento por pagamento</p></div><button class="subtle-btn" data-page="income">Receitas ↗</button></div>

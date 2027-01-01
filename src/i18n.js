@@ -45,6 +45,7 @@ const english = {
   'Ver contas ↗':'View bills ↗', 'Para onde vai':'Where it goes', 'Distribuição por categoria':'Breakdown by category',
   'Sem despesas neste período.':'No expenses in this period.', 'Investimentos':'Investments',
   'Valores destinados a investir neste período':'Amounts allocated to investments this period',
+  'Pago / provisionado':'Paid / planned', 'Progresso dos investimentos':'Investment progress',
   'O total já está incluído nas saídas do período.':'The total is already included in this period’s outflows.',
   'Receitas deste período':'Income this period', 'Um lançamento por pagamento':'One entry per payment',
   'Receitas ↗':'Income ↗', 'Planejamento mensal':'Monthly planning', 'Fluxo de caixa':'Cash flow',
