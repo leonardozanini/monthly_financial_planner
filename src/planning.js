@@ -3,6 +3,12 @@ export const investmentCategory = 'Investimentos';
 export function isInvestment(row) {
   return row.category === investmentCategory;
 }
+export function investmentProgress(rows) {
+  const investments=rows.filter(isInvestment);
+  const provisioned=investments.reduce((sum,row)=>sum+(Number(row.amount)||0),0);
+  const paid=investments.filter(row=>row.status==='paid').reduce((sum,row)=>sum+(Number(row.amount)||0),0);
+  return {paid,provisioned,percent:provisioned>0?Math.min(100,Math.max(0,paid/provisioned*100)):0};
+}
 // Dates are calendar dates, kept as ISO strings to avoid timezone shifts.
 export function localDate(date = new Date()) {
   return date.getFullYear() + '-' + String(date.getMonth()+1).padStart(2,'0') + '-' + String(date.getDate()).padStart(2,'0');
